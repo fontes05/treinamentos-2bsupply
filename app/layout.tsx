@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
@@ -7,6 +8,7 @@ import { GoogleAnalytics } from "@next/third-parties/google";
 
 import { cn } from "@/lib/utils";
 import AssistantWrapper from "@/components/assistant/AssistantWrapper";
+import CursoBodyClass from "@/components/CursoBodyClass";
 
 const geist = Geist({
   subsets: ["latin"],
@@ -34,6 +36,8 @@ export default function RootLayout({
       className={cn("font-sans", geist.variable)}
     >
       <body>
+        <CursoBodyClass />
+
         {children}
 
         <AssistantWrapper />

@@ -5988,3 +5988,14 @@ letter-spacing: -1px;
     width: 88px;
   }
 }
+
+/* Oculta a seção de aulas de tributação em todas as páginas */
+.aulas-tributacao {
+  display: none;
+}
+
+/* Exibe somente na página do curso de tributação */
+body.curso-tributacao-para-compradores .aulas-tributacao {
+  display: block;
+}
+
