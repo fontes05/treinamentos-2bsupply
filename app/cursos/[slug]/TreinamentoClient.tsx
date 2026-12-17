@@ -927,6 +927,7 @@ export default function TreinamentoPage({
                   </small>
                 </div>
 
+
                 <div className="training-modules">
                   {modulos.map((modulo, index) => {
                     const aberto = moduloAberto === modulo.id;
@@ -968,6 +969,17 @@ export default function TreinamentoPage({
                     );
                   })}
                 </div>
+
+
+                
+            <div className="training-section-heading training-section-heading-row aulas-tributacao" style={{ marginTop: "70px" }}>
+                  <div>
+                    <h2 style={{ marginBottom: "10px" }}>Aulas extras por setor</h2>
+                  </div>
+
+                  <small>Além dos 5 módulos, você tem 15 aulas extras sobre processos de compras em setores específicos, mostrando como a tributação muda em cada um.</small>
+                </div>
+
               </section>
             )}
 
