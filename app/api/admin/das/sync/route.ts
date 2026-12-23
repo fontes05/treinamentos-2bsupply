@@ -2,6 +2,7 @@ import { request as httpsRequest } from "node:https";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { requireAdminPermission } from "@/lib/admin/server-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -81,8 +82,11 @@ function authenticate(key: string, secret: string, pfx: Buffer, passphrase: stri
 }
 
 export async function POST(request: NextRequest) {
-  const authorization = request.headers.get("authorization") ?? "";
-  const token = /^Bearer (.+)$/i.exec(authorization)?.[1];
+  const authorization = await requireAdminPermission("profitability", "edit");
+  if (!authorization.ok) return authorization.response;
+
+  const authorizationHeader = request.headers.get("authorization") ?? "";
+  const token = /^Bearer (.+)$/i.exec(authorizationHeader)?.[1];
   if (!token) return NextResponse.json({ error: "Faça login para sincronizar o DAS." }, { status: 401 });
 
   try {

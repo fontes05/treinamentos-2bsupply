@@ -83,45 +83,34 @@ export default function AdminLoginPage() {
         );
       }
 
-      // =====================================================
-      // 2. VERIFICAR SE É ADMIN DE TREINAMENTOS
-      // =====================================================
+      // O perfil novo prevalece quando a migration já foi aplicada. A RPC
+      // antiga permanece como fallback durante a publicação gradual.
+      const { data: profile, error: profileError } = await supabase
+        .from("treinamentos_admin_profiles")
+        .select("status")
+        .eq("id", authData.user.id)
+        .maybeSingle();
 
-      const {
-        data: isAdmin,
-        error: adminError,
-      } = await supabase.rpc(
-        "treinamentos_is_admin"
-      );
-
-      if (adminError) {
-        console.error(
-          "Erro verificando administrador:",
-          {
-            message: adminError.message,
-            code: adminError.code,
-            details: adminError.details,
-            hint: adminError.hint,
-          }
+      if (!profileError && profile) {
+        if (profile.status !== "active") {
+          await supabase.auth.signOut();
+          throw new Error(
+            profile.status === "inactive"
+              ? "Esta conta administrativa está inativa."
+              : "Conclua o convite recebido por e-mail antes de entrar."
+          );
+        }
+      } else {
+        const { data: isAdmin, error: adminError } = await supabase.rpc(
+          "treinamentos_is_admin"
         );
 
-        await supabase.auth.signOut();
-
-        throw new Error(
-          `Não foi possível verificar sua permissão administrativa: ${adminError.message}`
-        );
-      }
-
-      // =====================================================
-      // 3. USUÁRIO AUTENTICADO, MAS NÃO É ADMIN
-      // =====================================================
-
-      if (isAdmin !== true) {
-        await supabase.auth.signOut();
-
-        throw new Error(
-          "Este usuário não possui acesso à administração de treinamentos."
-        );
+        if (adminError || isAdmin !== true) {
+          await supabase.auth.signOut();
+          throw new Error(
+            "Este usuário não possui acesso à administração de treinamentos."
+          );
+        }
       }
 
       // =====================================================

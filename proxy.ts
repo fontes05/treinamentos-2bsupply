@@ -7,6 +7,12 @@ import {
   type NextRequest,
 } from "next/server";
 
+import {
+  hasPermission,
+  moduleForAdminPath,
+  normalizePermissions,
+} from "@/lib/admin/permissions";
+
 /* =========================================================
    TIPOS
 ========================================================= */
@@ -276,9 +282,9 @@ export async function proxy(
      3. PROTEÇÃO DO ADMIN
   ======================================================= */
 
-  const isLoginPage =
-    pathname ===
-    "/admin/login";
+  const isLoginPage = pathname === "/admin/login";
+  const isPasswordSetupPage = pathname === "/admin/definir-senha";
+  const isPublicAuthPage = isLoginPage || isPasswordSetupPage;
 
   /* =======================================================
      VERIFICAR AUTENTICAÇÃO
@@ -304,7 +310,7 @@ export async function proxy(
     /*
      * Login é público.
      */
-    if (isLoginPage) {
+    if (isPublicAuthPage) {
       return supabaseResponse;
     }
 
@@ -344,13 +350,40 @@ export async function proxy(
      VERIFICAR ADMIN
   ======================================================= */
 
-  const {
-    data: isAdmin,
-    error: adminError,
-  } =
-    await supabase.rpc(
-      "treinamentos_is_admin"
-    );
+  const { data: profile, error: profileError } = await supabase
+    .from("treinamentos_admin_profiles")
+    .select("status, permissions")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (!profileError && profile) {
+    if (isPublicAuthPage && profile.status === "active") {
+      const adminUrl = request.nextUrl.clone();
+      adminUrl.pathname = "/admin";
+      adminUrl.search = "";
+      return NextResponse.redirect(adminUrl);
+    }
+
+    if (isPasswordSetupPage) return supabaseResponse;
+
+    const requiredModule = moduleForAdminPath(pathname);
+    const allowed =
+      profile.status === "active" &&
+      (!requiredModule || hasPermission(normalizePermissions(profile.permissions), requiredModule, "view"));
+
+    if (!allowed) {
+      const deniedUrl = request.nextUrl.clone();
+      deniedUrl.pathname = pathname === "/admin" ? "/admin/login" : "/admin";
+      deniedUrl.search = "";
+      deniedUrl.searchParams.set("erro", profile.status === "active" ? "sem-permissao" : "conta-inativa");
+      return NextResponse.redirect(deniedUrl);
+    }
+
+    return supabaseResponse;
+  }
+
+  // Compatibilidade temporária enquanto a migration ainda não existe.
+  const { data: isAdmin, error: adminError } = await supabase.rpc("treinamentos_is_admin");
 
   /* =======================================================
      NÃO É ADMIN
@@ -364,7 +397,7 @@ export async function proxy(
      * Permite login para trocar
      * de conta.
      */
-    if (isLoginPage) {
+    if (isPublicAuthPage) {
       return supabaseResponse;
     }
 

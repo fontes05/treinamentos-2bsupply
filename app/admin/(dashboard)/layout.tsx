@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -20,54 +20,70 @@ import {
   Settings,
   Tags,
   Users,
+  UsersRound,
   type LucideIcon,
 } from "lucide-react";
+
+import {
+  hasPermission,
+  type AdminModule,
+  type PermissionMap,
+} from "@/lib/admin/permissions";
 
 const menuItems = [
   {
     title: "Categorias",
     href: "/admin/categorias",
     icon: Tags,
+    module: "categories",
   },
   {
     title: "Banners",
     href: "/admin/banners",
     icon: ImageIcon,
+    module: "banners",
   },
   {
     title: "Depoimentos",
     href: "/admin/depoimentos",
     icon: Users,
+    module: "testimonials",
   },
   {
     title: "Inscrições",
     href: "/admin/inscricoes",
     icon: GraduationCap,
+    module: "enrollments",
   },
   {
     title: "Relatórios",
     href: "/admin/relatorios",
     icon: ChartNoAxesCombined,
+    module: "reports",
   },
   {
     title: "Custos e Rentabilidade",
     href: "/admin/rentabilidade",
     icon: CircleDollarSign,
+    module: "profitability",
   },
   {
     title: "Conteúdos",
     href: "/admin/conteudos",
     icon: FileText,
+    module: "content",
   },
   {
     title: "Redirecionamentos",
     href: "/admin/redirecionamentos",
     icon: Link2,
+    module: "redirects",
   },
   {
     title: "Configurações",
     href: "/admin/configuracoes",
     icon: Settings,
+    module: "settings",
   },
 ];
 
@@ -150,6 +166,25 @@ export default function AdminLayout({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const [profile, setProfile] = useState<{
+    full_name: string;
+    email: string;
+    permissions: PermissionMap;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/admin/me", { cache: "no-store" })
+      .then(async (response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (active && payload?.profile) setProfile(payload.profile);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const canView = (module: AdminModule) =>
+    hasPermission(profile?.permissions, module, "view");
 
   const treinamentosAberto = matchesRoute(
     pathname,
@@ -207,15 +242,15 @@ export default function AdminLayout({
             </p>
 
             <div className="space-y-1">
-              <MenuLink
+              {canView("dashboard") && <MenuLink
                 title="Dashboard"
                 href="/admin"
                 icon={LayoutDashboard}
                 active={pathname === "/admin"}
-              />
+              />}
 
               {/* TREINAMENTOS */}
-              <div>
+              {canView("trainings") && <div>
                 <Link
                   href="/admin/treinamentos"
                   className={`
@@ -276,10 +311,10 @@ export default function AdminLayout({
                     </div>
                   </div>
                 )}
-              </div>
+              </div>}
 
               {/* RESTANTE DO MENU */}
-              {menuItems.map((item) => (
+              {menuItems.filter((item) => canView(item.module as AdminModule)).map((item) => (
                 <MenuLink
                   key={item.href}
                   title={item.title}
@@ -290,7 +325,7 @@ export default function AdminLayout({
               ))}
 
               {/* SEO */}
-              <div>
+              {canView("seo") && <div>
                 <button
                   type="button"
                   aria-expanded={seoAberto}
@@ -357,7 +392,16 @@ export default function AdminLayout({
                     ))}
                   </div>
                 </div>
-              </div>
+              </div>}
+
+              {canView("users") && (
+                <MenuLink
+                  title="Usuários"
+                  href="/admin/usuarios"
+                  icon={UsersRound}
+                  active={matchesRoute(pathname, "/admin/usuarios")}
+                />
+              )}
             </div>
           </nav>
 
@@ -376,7 +420,7 @@ export default function AdminLayout({
         </aside>
 
         {/* CONTEÚDO */}
-        <div className="flex min-h-screen flex-1 flex-col lg:pl-[260px]">
+        <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:pl-[260px]">
           <header className="sticky top-0 z-30 flex h-[68px] items-center justify-between border-b border-[#e4e4e7] bg-white px-6 lg:px-8">
             <div>
               <p className="text-sm !text-[#71717a]">
@@ -391,21 +435,26 @@ export default function AdminLayout({
             <div className="flex items-center gap-3">
               <div className="hidden text-right sm:block">
                 <p className="text-sm font-semibold !text-[#18181b]">
-                  Administrador
+                  {profile?.full_name ?? "Administrador"}
                 </p>
 
                 <p className="text-xs !text-[#71717a]">
-                  comercial@2bsupply.com.br
+                  {profile?.email ?? "Carregando…"}
                 </p>
               </div>
 
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ecfdf5] text-sm font-bold !text-[#00875a]">
-                AD
+                {(profile?.full_name ?? "Administrador")
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((part) => part[0])
+                  .join("")
+                  .toUpperCase()}
               </div>
             </div>
           </header>
 
-          <main className="flex-1 p-5 lg:p-8">
+          <main className="min-w-0 flex-1 p-5 lg:p-8">
             {children}
           </main>
         </div>

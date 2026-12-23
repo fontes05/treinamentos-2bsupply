@@ -7,6 +7,8 @@ import {
   NextResponse,
 } from "next/server";
 
+import { requireAdminPermission } from "@/lib/admin/server-auth";
+
 export const runtime =
   "nodejs";
 
@@ -370,6 +372,9 @@ function agruparOrigens(
 export async function GET(
   request: NextRequest,
 ) {
+  const authorization = await requireAdminPermission("reports", "view");
+  if (!authorization.ok) return authorization.response;
+
   try {
     if (!propertyId) {
       throw new Error(
