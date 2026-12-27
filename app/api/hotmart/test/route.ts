@@ -1,3 +1,4 @@
+import { requireAdminPermission } from "@/lib/admin/server-auth";
 import { NextResponse } from "next/server";
 
 import {
@@ -8,6 +9,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const authorization = await requireAdminPermission("profitability");
+  if (!authorization.ok) return authorization.response;
+
   try {
     const tokenData =
       await getHotmartAccessToken();

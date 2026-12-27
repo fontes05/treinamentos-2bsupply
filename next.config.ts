@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
     ];
   },
   images: {
+    // Keep the permission-checked media route out of the optimizer cache.
+    localPatterns: [{ pathname: "/*" }, { pathname: "/robot/**" }, { pathname: "/_next/static/media/**" }],
     remotePatterns: [
       {
         protocol: "https",

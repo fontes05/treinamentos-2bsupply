@@ -1,7 +1,7 @@
 import { request as httpsRequest } from "node:https";
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isSameSiteOrigin } from "@/lib/admin/request-origin";
 import { requireAdminPermission } from "@/lib/admin/server-auth";
 
 export const runtime = "nodejs";
@@ -82,30 +82,12 @@ function authenticate(key: string, secret: string, pfx: Buffer, passphrase: stri
 }
 
 export async function POST(request: NextRequest) {
+  if (!isSameSiteOrigin(request)) return NextResponse.json({ error: "Origem inválida." }, { status: 403 });
   const authorization = await requireAdminPermission("profitability", "edit");
   if (!authorization.ok) return authorization.response;
 
-  const authorizationHeader = request.headers.get("authorization") ?? "";
-  const token = /^Bearer (.+)$/i.exec(authorizationHeader)?.[1];
-  if (!token) return NextResponse.json({ error: "Faça login para sincronizar o DAS." }, { status: 401 });
-
   try {
-    const admin = getSupabaseAdmin();
-    const { data: userData, error: userError } = await admin.auth.getUser(token);
-    if (userError || !userData.user) {
-      return NextResponse.json({ error: "Sessão expirada." }, { status: 401 });
-    }
-
-    const scoped = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)!,
-      { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false } },
-    );
-    const { data: allowed, error: accessError } = await scoped.rpc("treinamentos_is_admin");
-    if (accessError || allowed !== true) {
-      return NextResponse.json({ error: "Acesso restrito a administradores." }, { status: 403 });
-    }
-
+    const scoped = await createServerSupabaseClient();
     const body = await request.json().catch(() => ({}));
     const month = body?.competencia;
     if (typeof month !== "string" || !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
@@ -181,13 +163,13 @@ export async function POST(request: NextRequest) {
 
     const description = `DAS - Simples Nacional (${month.slice(5)}/${month.slice(0, 4)})`;
     const costDate = lastDayOfMonth(month);
-    const { data: costs, error: lookupError } = await admin.from("treinamentos_custos")
+    const { data: costs, error: lookupError } = await scoped.from("treinamentos_custos")
       .select("id").eq("descricao", description).limit(2);
     if (lookupError) throw lookupError;
     if ((costs?.length ?? 0) > 1) throw new Error("Há custos DAS duplicados para esta competência. Corrija-os antes de sincronizar.");
     // Reaproveita um lançamento manual sem competência no título, caso já exista.
     const { data: legacy, error: legacyError } = costs?.length ? { data: [], error: null } :
-      await admin.from("treinamentos_custos").select("id")
+      await scoped.from("treinamentos_custos").select("id")
         .eq("descricao", "DAS - Simples Nacional")
         .gte("data_inicio", `${month}-01`)
         .lt("data_inicio", firstDayNextMonth(month))
@@ -203,8 +185,8 @@ export async function POST(request: NextRequest) {
     };
     const existingId = costs?.[0]?.id ?? legacy?.[0]?.id;
     const result = existingId
-      ? await admin.from("treinamentos_custos").update(payload).eq("id", existingId)
-      : await admin.from("treinamentos_custos").insert(payload);
+      ? await scoped.from("treinamentos_custos").update(payload).eq("id", existingId).select("id").single()
+      : await scoped.from("treinamentos_custos").insert(payload).select("id").single();
     if (result.error) throw result.error;
 
     return NextResponse.json({ competencia: month, valor: principal, numeroDocumento: detail.numeroDocumento });

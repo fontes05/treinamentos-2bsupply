@@ -1,6 +1,6 @@
-import {
-  createClient,
-} from "@supabase/supabase-js";
+import { redirect } from "next/navigation";
+import { requireAdminPermission } from "@/lib/admin/server-auth";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 import ClientesHotmartClient from "./ClientesHotmartClient";
 
@@ -53,47 +53,10 @@ export type HotmartCliente = {
   created_at: string;
 };
 
-/* =========================================================
-   SUPABASE ADMIN
-========================================================= */
-
-function getSupabaseAdmin() {
-  const url =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL;
-
-  const serviceKey =
-    process.env
-      .SUPABASE_SERVICE_ROLE_KEY;
-
-  if (
-    !url ||
-    !serviceKey
-  ) {
-    throw new Error(
-      "Supabase não configurado.",
-    );
-  }
-
-  return createClient(
-    url,
-    serviceKey,
-    {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-    },
-  );
-}
-
-/* =========================================================
-   PAGE
-========================================================= */
-
 export default async function AdminClientesPage() {
-  const supabase =
-    getSupabaseAdmin();
+  const authorization = await requireAdminPermission("enrollments");
+  if (!authorization.ok) redirect("/admin/meu-perfil?erro=sem-permissao");
+  const supabase = await createServerSupabaseClient();
 
   const {
     data,

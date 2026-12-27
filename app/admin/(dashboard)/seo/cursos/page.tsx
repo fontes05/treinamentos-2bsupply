@@ -4,7 +4,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ExternalLink, LoaderCircle, Save, Search } from "lucide-react";
 
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -79,31 +78,14 @@ export default function SeoCursosPage() {
 
     async function carregar() {
       try {
-        const supabase = createClient();
         const registros: Curso[] = [];
         const tamanhoPagina = 1000;
 
         // Carrega também os cursos que ultrapassarem o limite da API.
-        for (let inicio = 0; ; inicio += tamanhoPagina) {
-          const { data, error } = await supabase
-            .from("treinamentos_cursos")
-            .select(`
-              id,
-              titulo,
-              slug,
-              descricao,
-              status,
-              seo_titulo,
-              seo_descricao,
-              seo_palavra_chave
-            `)
-            .order("titulo", { ascending: true })
-            .order("id", { ascending: true })
-            .range(inicio, inicio + tamanhoPagina - 1);
-
-          if (error) {
-            throw new Error(error.message);
-          }
+        for (let page = 0; ; page += 1) {
+          const response = await fetch(`/api/admin/seo/cursos?page=${page}`, { cache: "no-store" });
+          const { data, error } = await response.json();
+          if (!response.ok) throw new Error(error ?? "Não foi possível carregar os cursos.");
 
           if (!ativo) return;
 
@@ -196,24 +178,19 @@ export default function SeoCursosPage() {
     setSucesso("");
 
     try {
-      const supabase = createClient();
-
       const valores = {
         seo_titulo: campos.titulo.trim() || null,
         seo_descricao: campos.descricao.trim() || null,
         seo_palavra_chave: campos.palavraChave.trim() || null,
       };
 
-      const { data, error } = await supabase
-        .from("treinamentos_cursos")
-        .update(valores)
-        .eq("id", curso.id)
-        .select("id, seo_titulo, seo_descricao, seo_palavra_chave")
-        .single();
-
-      if (error) {
-        throw new Error(`Não foi possível salvar: ${error.message}`);
-      }
+      const response = await fetch("/api/admin/seo/cursos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: curso.id, ...valores }),
+      });
+      const { data, error } = await response.json();
+      if (!response.ok) throw new Error(error ?? "Não foi possível salvar os metadados.");
 
       if (!data) {
         throw new Error(

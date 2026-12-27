@@ -284,7 +284,13 @@ export async function proxy(
 
   const isLoginPage = pathname === "/admin/login";
   const isPasswordSetupPage = pathname === "/admin/definir-senha";
-  const isPublicAuthPage = isLoginPage || isPasswordSetupPage;
+  const isAuthCallbackPage = pathname === "/admin/auth/confirm";
+  const isPublicAuthPage = isLoginPage || isPasswordSetupPage || isAuthCallbackPage;
+  if (isAuthCallbackPage || isPasswordSetupPage) {
+    supabaseResponse.headers.set("Cache-Control", "no-store");
+    supabaseResponse.headers.set("Referrer-Policy", "no-referrer");
+    return supabaseResponse;
+  }
 
   /* =======================================================
      VERIFICAR AUTENTICAÇÃO
@@ -298,6 +304,19 @@ export async function proxy(
 
   const userId =
     claimsData?.claims?.sub;
+
+  supabaseResponse.headers.set("Cache-Control", "private, no-store");
+
+  const adminRedirect = (destination: string, error?: string) => {
+    const url = request.nextUrl.clone();
+    url.pathname = destination;
+    url.search = "";
+    if (error) url.searchParams.set("erro", error);
+    const response = NextResponse.redirect(url);
+    response.headers.set("Cache-Control", "private, no-store");
+    supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+    return response;
+  };
 
   /* =======================================================
      NÃO ESTÁ AUTENTICADO
@@ -357,117 +376,27 @@ export async function proxy(
     .maybeSingle();
 
   if (!profileError && profile) {
-    if (isPublicAuthPage && profile.status === "active") {
-      const adminUrl = request.nextUrl.clone();
-      adminUrl.pathname = "/admin";
-      adminUrl.search = "";
-      return NextResponse.redirect(adminUrl);
+    const permissions = normalizePermissions(profile.permissions);
+    const home = hasPermission(permissions, "dashboard", "view") ? "/admin" : "/admin/meu-perfil";
+    if (isLoginPage) {
+      return profile.status === "active" ? adminRedirect(home) : supabaseResponse;
     }
-
-    if (isPasswordSetupPage) return supabaseResponse;
 
     const requiredModule = moduleForAdminPath(pathname);
     const allowed =
       profile.status === "active" &&
-      (!requiredModule || hasPermission(normalizePermissions(profile.permissions), requiredModule, "view"));
+      (!requiredModule || hasPermission(permissions, requiredModule, "view"));
 
     if (!allowed) {
-      const deniedUrl = request.nextUrl.clone();
-      deniedUrl.pathname = pathname === "/admin" ? "/admin/login" : "/admin";
-      deniedUrl.search = "";
-      deniedUrl.searchParams.set("erro", profile.status === "active" ? "sem-permissao" : "conta-inativa");
-      return NextResponse.redirect(deniedUrl);
+      return profile.status === "active"
+        ? adminRedirect(home, "sem-permissao")
+        : adminRedirect("/admin/login", profile.status === "invited" ? "convite-pendente" : "conta-inativa");
     }
 
     return supabaseResponse;
   }
 
-  // Compatibilidade temporária enquanto a migration ainda não existe.
-  const { data: isAdmin, error: adminError } = await supabase.rpc("treinamentos_is_admin");
-
-  /* =======================================================
-     NÃO É ADMIN
-  ======================================================= */
-
-  if (
-    adminError ||
-    isAdmin !== true
-  ) {
-    /*
-     * Permite login para trocar
-     * de conta.
-     */
-    if (isPublicAuthPage) {
-      return supabaseResponse;
-    }
-
-    const loginUrl =
-      request.nextUrl.clone();
-
-    loginUrl.pathname =
-      "/admin/login";
-
-    loginUrl.search = "";
-
-    loginUrl.searchParams.set(
-      "erro",
-      "sem-acesso"
-    );
-
-    const redirectResponse =
-      NextResponse.redirect(
-        loginUrl
-      );
-
-    supabaseResponse.cookies
-      .getAll()
-      .forEach(
-        (cookie) => {
-          redirectResponse.cookies.set(
-            cookie
-          );
-        }
-      );
-
-    return redirectResponse;
-  }
-
-  /* =======================================================
-     ADMIN JÁ LOGADO TENTANDO ABRIR LOGIN
-  ======================================================= */
-
-  if (isLoginPage) {
-    const adminUrl =
-      request.nextUrl.clone();
-
-    adminUrl.pathname =
-      "/admin";
-
-    adminUrl.search = "";
-
-    const redirectResponse =
-      NextResponse.redirect(
-        adminUrl
-      );
-
-    supabaseResponse.cookies
-      .getAll()
-      .forEach(
-        (cookie) => {
-          redirectResponse.cookies.set(
-            cookie
-          );
-        }
-      );
-
-    return redirectResponse;
-  }
-
-  /* =======================================================
-     ADMIN AUTENTICADO
-  ======================================================= */
-
-  return supabaseResponse;
+  return isLoginPage ? supabaseResponse : adminRedirect("/admin/login", "sem-acesso");
 }
 
 /* =========================================================

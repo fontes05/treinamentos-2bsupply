@@ -1,3 +1,4 @@
+import { requireAdminPermission } from "@/lib/admin/server-auth";
 import {
   NextRequest,
   NextResponse,
@@ -20,6 +21,9 @@ export const dynamic = "force-dynamic";
 export async function GET(
   request: NextRequest,
 ) {
+  const authorization = await requireAdminPermission("enrollments");
+  if (!authorization.ok) return authorization.response;
+
   try {
     /* =====================================================
        API KEY

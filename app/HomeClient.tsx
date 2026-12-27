@@ -592,6 +592,7 @@ async function handleNewsletterSubmit(
                       >
                         {course.imagem_url ? (
                           <Image
+                            unoptimized={course.imagem_url.startsWith("/api/midia/")}
                             src={
                               course.imagem_url
                             }
@@ -1478,6 +1479,7 @@ function TestimonialCard({
         {testimonial.foto_url ? (
           <div className="avatar testimonial-avatar-photo">
             <Image
+              unoptimized={testimonial.foto_url.startsWith("/api/midia/")}
               src={
                 testimonial.foto_url
               }

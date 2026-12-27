@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   LockKeyhole,
   Mail,
+  Send,
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
@@ -31,17 +32,19 @@ export default function AdminLoginPage() {
   const [senha, setSenha] = useState("");
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
 
-    const erroParam = params.get("erro");
-
-    if (erroParam === "sem-acesso") {
-      setErro(
-        "Este usuário não possui acesso à administração de treinamentos."
-      );
-    }
+    const messages: Record<string, string> = {
+      "sem-acesso": "Este usuário não possui acesso à administração de treinamentos.",
+      "convite-pendente": "Conclua a definição de senha com o link enviado por e-mail.",
+      "conta-inativa": "Esta conta administrativa está inativa.",
+    };
+    const reason = params.get("erro") ?? "";
+    if (Object.hasOwn(messages, reason)) queueMicrotask(() => setErro(messages[reason]));
   }, []);
 
   async function handleLogin(
@@ -83,8 +86,6 @@ export default function AdminLoginPage() {
         );
       }
 
-      // O perfil novo prevalece quando a migration já foi aplicada. A RPC
-      // antiga permanece como fallback durante a publicação gradual.
       const { data: profile, error: profileError } = await supabase
         .from("treinamentos_admin_profiles")
         .select("status")
@@ -93,7 +94,7 @@ export default function AdminLoginPage() {
 
       if (!profileError && profile) {
         if (profile.status !== "active") {
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
           throw new Error(
             profile.status === "inactive"
               ? "Esta conta administrativa está inativa."
@@ -101,16 +102,8 @@ export default function AdminLoginPage() {
           );
         }
       } else {
-        const { data: isAdmin, error: adminError } = await supabase.rpc(
-          "treinamentos_is_admin"
-        );
-
-        if (adminError || isAdmin !== true) {
-          await supabase.auth.signOut();
-          throw new Error(
-            "Este usuário não possui acesso à administração de treinamentos."
-          );
-        }
+        await supabase.auth.signOut({ scope: "local" });
+        throw new Error("Este usuário não possui acesso à administração de treinamentos.");
       }
 
       // =====================================================
@@ -128,6 +121,7 @@ export default function AdminLoginPage() {
         (next === "/admin" ||
           next.startsWith("/admin/")) &&
         !next.startsWith("//") &&
+        !next.includes("\\") &&
         next !== "/admin/login" &&
         !next.startsWith("/admin/login?");
 
@@ -155,6 +149,27 @@ export default function AdminLoginPage() {
     }
   }
 
+  async function handleRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setErro("");
+    setRecoveryMessage("");
+    try {
+      const response = await fetch("/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error ?? "Não foi possível solicitar a recuperação.");
+      setRecoveryMessage(payload.message);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Não foi possível solicitar a recuperação.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#f6f7f8] p-6">
       <Card className="w-full max-w-md border-zinc-200 bg-white shadow-sm">
@@ -174,7 +189,7 @@ export default function AdminLoginPage() {
 
         <CardContent>
           <form
-            onSubmit={handleLogin}
+            onSubmit={recoveryMode ? handleRecovery : handleLogin}
             className="space-y-5"
           >
             {/* E-MAIL */}
@@ -209,7 +224,7 @@ export default function AdminLoginPage() {
             </div>
 
             {/* SENHA */}
-            <div className="space-y-2">
+            {!recoveryMode && <div className="space-y-2">
               <Label
                 htmlFor="senha"
                 className="text-zinc-700"
@@ -237,7 +252,9 @@ export default function AdminLoginPage() {
                   required
                 />
               </div>
-            </div>
+            </div>}
+
+            {recoveryMessage && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-700">{recoveryMessage}</div>}
 
             {/* ERRO */}
             {erro && (
@@ -265,15 +282,24 @@ export default function AdminLoginPage() {
                     size={17}
                     className="animate-spin"
                   />
-                  Entrando...
+                  {recoveryMode ? "Solicitando..." : "Entrando..."}
                 </>
               ) : (
                 <>
-                  <LockKeyhole size={17} />
-                  Entrar
+                  {recoveryMode ? <Send size={17} /> : <LockKeyhole size={17} />}
+                  {recoveryMode ? "Enviar link de recuperação" : "Entrar"}
                 </>
               )}
             </Button>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => { setRecoveryMode((value) => !value); setErro(""); setRecoveryMessage(""); }}
+              className="w-full text-sm font-medium text-emerald-700 hover:underline disabled:opacity-50"
+            >
+              {recoveryMode ? "Voltar para o login" : "Esqueci minha senha"}
+            </button>
           </form>
 
           <p className="mt-6 text-center text-xs leading-relaxed text-zinc-400">

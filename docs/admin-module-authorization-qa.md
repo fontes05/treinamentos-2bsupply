@@ -1,0 +1,57 @@
+# Homologação consolidada da autorização administrativa
+
+O [relatório do build final e da mídia privada](admin-course-release-qa.md) registra as correções posteriores, os requisitos atuais de publicação e a classificação final APTO PARA PUBLICAÇÃO CONTROLADA. As evidências desta etapa foram preservadas.
+
+**NÃO APTO PARA PRODUÇÃO — PENDÊNCIAS IDENTIFICADAS.**
+
+A branch `codex/auth-sessions-convites` contém as correções locais. O catálogo de produção foi consultado em transações somente leitura. As migrations, o rollback e as verificações com escrita foram executados no Supabase Docker isolado, com dados fictícios. A homologação anterior de [autenticação e SMTP](admin-authentication-qa.md) permanece como evidência histórica.
+
+## Módulos e controles
+
+As tabelas listadas sem schema pertencem a `public`. Nas tabelas administrativas, as políticas `module_access_*_guard` restringem políticas permissivas sobrepostas. A escrita exige perfil ativo, `view` e a ação correspondente. O Super Administrador mantém acesso por suas concessões existentes. Os predicados de leitura pública seguem o estado do conteúdo.
+
+| Módulo | Superfície | Achado e controle final do candidato | Resultado |
+| --- | --- | --- | --- |
+| Dashboard e Relatórios | `treinamentos_analytics`, `v_treinamentos_relatorios`, dois RPCs de relatório e API de analytics | Um RPC periódico `SECURITY DEFINER` omitia autorização. Os dois passam a ser `SECURITY INVOKER`, com verificação de `reports.view` ou `dashboard.view` e RLS do chamador. A view já usa `security_invoker`. A ingestão dos três eventos públicos existentes fica preservada. | Matriz dos dois RPCs e ingestão pública aprovada no isolado. |
+| Cursos e Certificações | `treinamentos_cursos`, `treinamentos_curso_professores`, `treinamentos_professores`, `treinamentos_modulos`, `treinamentos_aulas_extras`, `treinamentos_beneficios`, `treinamentos_certificados` e `treinamentos_videos` | O helper legado aceitava qualquer administrador ativo legado. As políticas exigem `trainings` por ação. Leitura pública segue publicação e atividade; vídeos passam a exigir também curso publicado. | CRUD direto e proteção de linhas de rascunho aprovados. Salvamento composto e mídia de rascunhos pendentes. |
+| Categorias | `treinamentos_categorias` e prefixo `categorias/` | A primeira migration substitui escrita incondicional por `categories` por ação. O complemento protege leitura administrativa de categorias inativas e operações de Storage. | Matriz anterior de escrita e matriz nova de Storage aprovadas. |
+| Banners | `treinamentos_banners` e prefixo `home/` | Helper legado substituído efetivamente por políticas de `banners` por ação. Leitura pública existente preservada. | CRUD direto e Storage aprovados. |
+| Depoimentos | `treinamentos_depoimentos` e prefixo `depoimentos/` | A primeira migration corrige as três políticas incondicionais. O complemento limita Storage por `testimonials` por ação. Leitura pública existente preservada. | Matriz anterior de escrita e matriz nova de Storage aprovadas. |
+| Inscrições e Clientes | `treinamentos_hotmart_clientes`, `treinamentos_newsletter`, página Clientes, APIs Hotmart e MeetAlfred | A leitura da newsletter usava o gate legado e a página Clientes usava chave de serviço. Leituras administrativas exigem `enrollments.view`. Inscrição pública na newsletter preservada. As rotas checam autorização antes de chamar fornecedores ou obter acesso privilegiado. | Leituras e cadastro público aprovados no Data API. Gates de rotas aprovados com adaptadores simulados. Execução autorizada dos provedores pendente. |
+| Rentabilidade | `treinamentos_receitas`, `treinamentos_custos`, `treinamentos_hotmart_vendas`, APIs DAS e Hotmart | Escrita e leitura legadas substituídas por controles de `profitability`. Vendas Hotmart ficam com escrita reservada à integração autorizada. A sincronização DAS usa a sessão, sujeita à RLS, e verifica se a gravação atingiu uma linha. | CRUD e leitura de vendas aprovados na matriz. Integrações autorizadas pendentes. |
+| Redirecionamentos | `treinamentos_redirects`, proxy e página administrativa | Escrita legada substituída por `redirects` por ação. Leitura pública dos redirects ativos preservada. | CRUD direto e redirecionamento HTTP 302 aprovados. |
+| SEO | Campos SEO de `treinamentos_cursos` e `/api/admin/seo/cursos` | A edição usava a tabela geral de cursos. A nova rota usa `seo.view` para leitura projetada e `seo.edit`, origem e lista fechada de três campos antes da escrita privilegiada. | Teste pontual da rota aprovado. Smoke da interface no novo build pendente. |
+| Usuários | `treinamentos_admin_profiles`, `treinamentos_admin_audit_log`, `treinamentos_admins`, Auth e APIs de gestão | Perfil e auditoria mantêm controles anteriores. Rotas adicionam verificação de hierarquia e atualização condicional aos valores lidos. O cadastro legado deixa de conceder login ou acesso via Data API. | Checagem estática e TypeScript aprovados. Regressão HTTP da hierarquia de gestão no novo build pendente. |
+| Conteúdo e Configurações | Chaves `content` e `settings`; Clientes cobre a superfície de inscritos identificada | Nenhuma superfície administrativa independente de escrita encontrada para essas chaves; nenhum módulo novo criado. | Sem CRUD independente na matriz. |
+
+A migration não amplia o `service_role`, que continua fora da RLS. As rotas examinadas que ainda precisam desse papel devem passar pelos controles de sessão, módulo e ação antes de usá-lo. Nos buckets públicos, a correção do Storage cobre upload, atualização e exclusão por prefixo. O acesso por URL pública é tratado separadamente nas pendências. [RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security), [funções do banco](https://supabase.com/docs/guides/database/functions), [controle de acesso do Storage](https://supabase.com/docs/guides/storage/security/access-control)
+
+## Testes executados
+
+| Verificação | Resultado |
+| --- | --- |
+| [Data API real](../tests/admin-module-authorization.integration.mjs) | Sete perfis × 12 tabelas × quatro ações. Super Administrador, administrador com concessões mistas, administrador sem acesso ao módulo, visualizador, inativo, convidado e visitante. A suíte consulta o estado final após operações negadas, inclusive respostas de sucesso com zero linhas. Passaram também os controles específicos de leitura de clientes e vendas, newsletter, analytics, relatórios e vídeo de rascunho. |
+| [Categorias e Depoimentos](admin-content-rls-qa.md) | Evidência anterior de escrita permitida e negada nas duas tabelas preservada. |
+| [Storage real](../tests/admin-module-storage.integration.mjs) | Sete perfis testados em quatro escopos de bucket/prefixo. Upload, edição e exclusão conferidos pelo estado efetivo do objeto. |
+| [Rotas privilegiadas](../tests/admin-module-routes.test.mjs) | Três testes passaram com adaptadores simulados. Autorização antes dos provedores, concessões de sincronização Hotmart e escopo/origem do SEO. |
+| [Smoke HTTP](../tests/admin-content-smoke.integration.mjs) | Seis rotas administrativas, Home, catálogo, detalhe, leitura administrativa de rascunho, exclusão do rascunho das páginas públicas e redirect 302. Executado com o servidor 3097 já aberto e banco migrado. Esse servidor estava no build anterior às últimas correções de aplicação. |
+| Verificações locais | TypeScript, build Next.js isolado e `git diff --check` passaram. O lint dos arquivos adicionados passou. O lint dos arquivos alterados ainda aponta três ocorrências preexistentes em Redirecionamentos e Rentabilidade. |
+| Supabase Security Advisor | Executado no Docker isolado. Alertou sobre políticas permissivas sintéticas de compatibilidade e cadastro público. Na matriz, os gates restritivos barraram a escrita administrativa mesmo com as permissivas sintéticas. A exposição de `rls_auto_enable` apontada no catálogo anterior requer confirmação dos grants e do tipo de função antes da liberação. |
+| Rollback | As duas migrations têm scripts separados. O rollback complementar foi aplicado no isolado e a migration reaplicada; as definições anteriores dos RPCs são recuperadas do snapshot privado criado pela migration. |
+
+## Pendências de liberação
+
+1. **Arquivos de rascunho.** Os buckets públicos continuam servindo arquivos cujo URL é conhecido. Os uploads de cursos e categorias ainda chamam `getPublicUrl` antes da publicação. As linhas privadas estão protegidas pela RLS. Para proteger também os arquivos, falta vincular o acesso ao estado de publicação e assegurar a compatibilidade dos URLs dos materiais já publicados.
+2. **Salvamento composto de cursos.** A edição grava o curso e depois remove e recria módulos, aulas extras, benefícios e certificados em requisições distintas. Uma permissão `trainings.edit` isolada pode permitir a alteração do curso e impedir parte da gravação relacionada. A edição precisa persistir as mudanças em uma transação autorizada, com teste de edição restrita e verificação de ausência de gravação parcial.
+3. **Smoke do build novo e integrações.** Subir o build corrigido no ambiente isolado e validar HTTP para Clientes, Rentabilidade, SEO, gestão de usuários e a edição de cursos. Usar respostas controladas para validar também o caminho autorizado de Hotmart, MeetAlfred e DAS e conferir os grants do schema para as leituras feitas com sessão. A suíte dos gates e o build compilado já passaram.
+
+## Publicação controlada após resolver as pendências
+
+1. Revalidar o smoke direcionado e o Advisor, conferir integridade e histórico de migrations em leitura, e confirmar que o deployment de rollback e o backup privado dos dois assuntos e HTML ainda estão acessíveis.
+2. Com nova autorização, preparar commit e integração somente do escopo homologado. Pausar emissão e bloquear temporariamente as escritas administrativas afetadas durante a troca coordenada.
+3. Conferir que a migration base `20261223140932_admin_user_management.sql` já consta no histórico de produção. Aplicar primeiro [Categorias e Depoimentos](../supabase/migrations/20261226044018_restrict_category_testimonial_writes.sql), depois [autorização complementar](../supabase/migrations/20261226044747_enforce_admin_module_authorization.sql) e, se o schema de mídia exigir, a migration complementar homologada para a pendência de arquivos.
+4. Publicar a aplicação coordenada com a troca do schema. Confirmar SHA, Ready, domínio, `/admin/auth/confirm`, páginas públicas e módulos administrativos com contas de teste autorizadas.
+5. Atualizar **Invite user** e depois **Reset password**, com os [assuntos e HTML homologados](admin-authentication.md#templates-de-e-mail). Validar um envio de cada tipo pelas contas permitidas, reabrir a emissão após a aprovação e seguir o procedimento de recuperação do titular preservando o cadastro.
+6. Em falha crítica, manter as operações afetadas suspensas e restaurar o deploy e os dois templates registrados. Se a reversão do banco for indispensável à recuperação, executar os scripts na ordem inversa, começando pelo [rollback complementar](../supabase/rollback/20261226044747_enforce_admin_module_authorization.sql) e depois pelo [rollback de Categorias e Depoimentos](../supabase/rollback/20261226044018_restrict_category_testimonial_writes.sql). A reversão do banco restaura políticas vulneráveis; manter a contenção até aplicar uma proteção substituta.
+
+Nenhum push, deploy, atualização de templates ou migration de produção foi executado nesta etapa.

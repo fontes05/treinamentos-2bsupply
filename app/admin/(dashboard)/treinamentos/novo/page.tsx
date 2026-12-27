@@ -1,5 +1,7 @@
 "use client";
 
+import { hasClientAdminPermission } from "@/lib/admin/client-authorization";
+
 import {
   ChangeEvent,
   FormEvent,
@@ -11,6 +13,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { uploadTrainingMedia } from "@/lib/supabase/training-media";
 
 import {
   AlertCircle,
@@ -198,34 +201,6 @@ async function gerarSlugUnico(
 
 /* ---------------------------------------------------------
    Extensão da imagem
---------------------------------------------------------- */
-
-function getFileExtension(file: File) {
-  const parts = file.name.split(".");
-
-  if (parts.length < 2) {
-    if (file.type === "image/png") {
-      return "png";
-    }
-
-    if (file.type === "image/webp") {
-      return "webp";
-    }
-
-    return "jpg";
-  }
-
-  return (
-    parts
-      .pop()
-      ?.toLowerCase()
-      .replace(/[^a-z0-9]/g, "") ||
-    "jpg"
-  );
-}
-
-/* ---------------------------------------------------------
-   Validação de imagem
 --------------------------------------------------------- */
 
 function validarImagem(file: File) {
@@ -943,55 +918,6 @@ const [
      UPLOAD
   ======================================================= */
 
-  async function uploadImagem(
-    supabase: SupabaseClient,
-    file: File,
-    pasta: string
-  ) {
-    validarImagem(file);
-
-    const extension =
-      getFileExtension(file);
-
-    const fileName =
-      `${crypto.randomUUID()}.${extension}`;
-
-    const path =
-      `${pasta}/${fileName}`;
-
-    const {
-      error: uploadError,
-    } = await supabase.storage
-      .from("treinamentos-media")
-      .upload(path, file, {
-        cacheControl: "3600",
-        upsert: false,
-        contentType: file.type,
-      });
-
-    if (uploadError) {
-      throw new Error(
-        `Erro ao enviar imagem: ${uploadError.message}`
-      );
-    }
-
-    const {
-      data: publicUrlData,
-    } = supabase.storage
-      .from("treinamentos-media")
-      .getPublicUrl(path);
-
-    return {
-      path,
-      url:
-        publicUrlData.publicUrl,
-    };
-  }
-
-  /* =======================================================
-     SALVAR
-  ======================================================= */
-
   async function salvarTreinamento(
     statusParaSalvar:
       StatusTreinamento
@@ -1051,627 +977,84 @@ const [
     const supabase =
       createClient();
 
-    let cursoId:
-      | string
-      | null = null;
-
-    let professorId:
-      | string
-      | null = null;
-
-    const arquivosEnviados:
-      string[] = [];
-
     try {
-      /* ===================================================
-         1. VERIFICAR SESSÃO
-      =================================================== */
-
-      const {
-        data: userData,
-        error: userError,
-      } =
-        await supabase.auth.getUser();
-
-      if (
-        userError ||
-        !userData.user
-      ) {
-        throw new Error(
-          "Sua sessão expirou. Faça login novamente."
-        );
+      if (!(await hasClientAdminPermission(supabase, "trainings", "create"))) {
+        throw new Error("Você não possui permissão para cadastrar treinamentos.");
       }
 
-      /* ===================================================
-         2. VERIFICAR ADMIN
-      =================================================== */
-
-      const {
-        data: isAdmin,
-        error: adminError,
-      } = await supabase.rpc(
-        "treinamentos_is_admin"
-      );
-
-      if (
-        adminError ||
-        isAdmin !== true
-      ) {
-        throw new Error(
-          "Você não possui permissão para cadastrar treinamentos."
-        );
-      }
-
-      /* ===================================================
-         3. GERAR SLUG
-      =================================================== */
-
-      const slug =
-        await gerarSlugUnico(
-          supabase,
-          titulo
-        );
-
-      /* ===================================================
-         4. CRIAR CURSO
-      =================================================== */
-
-      const {
-  data: curso,
-  error: cursoError,
-} = await supabase
-  .from("treinamentos_cursos")
-  .insert({
-    titulo:
-      titulo.trim(),
-
-    slug,
-
-    categoria_id:
-      Number(categoriaId),
-
-    descricao:
-      descricao.trim() ||
-      null,
-
-    titulo_pagina_individual:
-      tituloPaginaIndividual.trim() ||
-      null,
-
-    descricao_pagina_individual:
-      descricaoPaginaIndividual.trim() ||
-      null,
-
-    linha_destaque_card:
-      linhaDestaqueCard.trim() ||
-      null,
-
-    voce_vai_aprender:
-      voceVaiAprender
-        .map(
-          (item) =>
-            item.trim()
-        )
-        .filter(Boolean),
-
-    publico_alvo:
-      publicoAlvo.trim() ||
-      null,
-
-    porque_aprender:
-      porqueAprender.trim() ||
-      null,
-
-    seo_titulo:
-      seoTitulo.trim() ||
-      null,
-
-    seo_descricao:
-      seoDescricao.trim() ||
-      null,
-
-    seo_palavra_chave:
-      seoPalavraChave.trim() ||
-      null,
-
-    botao_compra_html:
-      botaoCompraHtml.trim() ||
-      null,
-
-    imagem_url: null,
-
-    video_introdutorio_url:
-      videoUrl.trim() ||
-      null,
-
-    status:
-      statusParaSalvar,
-
-    destaque: false,
-
-    ordem: 0,
-  })
-  .select("id")
-  .single();
-
-      if (cursoError) {
-        throw new Error(
-          `Erro ao criar treinamento: ${cursoError.message}`
-        );
-      }
-
-      cursoId = curso.id;
-
-      /* ===================================================
-         5. UPLOAD IMAGEM DO CURSO
-      =================================================== */
-
-      if (imagemCurso) {
-        const upload =
-          await uploadImagem(
-            supabase,
-            imagemCurso,
-            "cursos"
-          );
-
-        arquivosEnviados.push(
-          upload.path
-        );
-
-        const {
-          error:
-            cursoImagemError,
-        } = await supabase
-          .from(
-            "treinamentos_cursos"
-          )
-          .update({
-            imagem_url:
-              upload.url,
-          })
-          .eq("id", cursoId);
-
-        if (
-          cursoImagemError
-        ) {
-          throw new Error(
-            `Erro ao salvar imagem do treinamento: ${cursoImagemError.message}`
-          );
-        }
-      }
-
-      /* ===================================================
-         6. CRIAR PROFESSOR
-      =================================================== */
-
-      const {
-        data: professor,
-        error: professorError,
-      } = await supabase
-        .from(
-          "treinamentos_professores"
-        )
-        .insert({
-          nome:
-            professorNome.trim(),
-
-          descricao:
-            professorDescricao.trim() ||
-            null,
-
-          foto_url: null,
-
-          cargo:
-            professorCargo.trim() ||
-            null,
-
-          linkedin_url: null,
-
-          ativo: true,
-        })
-        .select("id")
-        .single();
-
-      if (professorError) {
-        throw new Error(
-          `Erro ao cadastrar professor: ${professorError.message}`
-        );
-      }
-
-      professorId =
-        professor.id;
-
-      /* ===================================================
-         7. FOTO DO PROFESSOR
-      =================================================== */
-
-      if (professorFoto) {
-        const upload =
-          await uploadImagem(
-            supabase,
-            professorFoto,
-            "professores"
-          );
-
-        arquivosEnviados.push(
-          upload.path
-        );
-
-        const {
-          error:
-            professorFotoError,
-        } = await supabase
-          .from(
-            "treinamentos_professores"
-          )
-          .update({
-            foto_url:
-              upload.url,
-          })
-          .eq(
-            "id",
-            professorId
-          );
-
-        if (
-          professorFotoError
-        ) {
-          throw new Error(
-            `Erro ao salvar foto do professor: ${professorFotoError.message}`
-          );
-        }
-      }
-
-      /* ===================================================
-         8. RELAÇÃO CURSO x PROFESSOR
-      =================================================== */
-
-      const {
-        error:
-          cursoProfessorError,
-      } = await supabase
-        .from(
-          "treinamentos_curso_professores"
-        )
-        .insert({
-          curso_id:
-            cursoId,
-
-          professor_id:
-            professorId,
-
-          papel:
-            "Professor",
-
-          ordem: 0,
-        });
-
-      if (
-        cursoProfessorError
-      ) {
-        throw new Error(
-          `Erro ao associar professor ao treinamento: ${cursoProfessorError.message}`
-        );
-      }
-
-      /* ===================================================
-         9. MÓDULOS
-      =================================================== */
-
-      const modulosValidos =
-        modulos
-          .filter(
-            (modulo) =>
-              modulo.titulo.trim()
-          )
-          .map(
-            (modulo, index) => ({
-              curso_id:
-                cursoId,
-
-              titulo:
-                modulo.titulo.trim(),
-
-              descricao:
-                modulo.descricao.trim() ||
-                null,
-
-              ordem:
-                index + 1,
-
-              ativo: true,
-            })
-          );
-
-      if (
-        modulosValidos.length >
-        0
-      ) {
-        const {
-          error:
-            modulosError,
-        } = await supabase
-          .from(
-            "treinamentos_modulos"
-          )
-          .insert(
-            modulosValidos
-          );
-
-        if (modulosError) {
-          throw new Error(
-            `Erro ao salvar módulos: ${modulosError.message}`
-          );
-        }
-      }
-
-      /* ===================================================
-         10. AULAS EXTRAS
-      =================================================== */
-
-      const aulasExtrasValidas =
-        gruposAulasExtras.flatMap(
-          (
-            grupo,
-            grupoIndex
-          ) =>
-            grupo.itens
-              .filter(
-                (item) =>
-                  item.titulo.trim()
-              )
-              .map(
-                (
-                  item,
-                  itemIndex
-                ) => ({
-                  curso_id:
-                    cursoId,
-
-                  grupo_titulo:
-                    grupo.titulo.trim() ||
-                    "Aulas Extras",
-
-                  grupo_ordem:
-                    grupoIndex +
-                    1,
-
-                  titulo:
-                    item.titulo.trim(),
-
-                  descricao:
-                    item.descricao?.trim() ||
-                    null,
-
-                  ordem:
-                    itemIndex +
-                    1,
-
-                  ativo:
-                    true,
-                })
-              )
-        );
-
-      if (
-        aulasExtrasValidas.length >
-        0
-      ) {
-        const {
-          error:
-            aulasExtrasError,
-        } = await supabase
-          .from(
-            "treinamentos_aulas_extras"
-          )
-          .insert(
-            aulasExtrasValidas
-          );
-
-        if (
-          aulasExtrasError
-        ) {
-          throw new Error(
-            `Erro ao salvar aulas extras: ${aulasExtrasError.message}`
-          );
-        }
-      }
-
-      /* ===================================================
-         11. BENEFÍCIOS
-      =================================================== */
-
-      const beneficiosValidos =
-        beneficios
-          .filter(
-            (beneficio) =>
-              beneficio.titulo.trim()
-          )
-          .map(
-            (
-              beneficio,
-              index
-            ) => ({
-              curso_id:
-                cursoId,
-
-              titulo:
-                beneficio.titulo.trim(),
-
-              descricao:
-                beneficio.descricao.trim() ||
-                null,
-
-              icone:
-                beneficio.icone,
-
-              ordem:
-                index + 1,
-
-              ativo: true,
-            })
-          );
-
-      if (
-        beneficiosValidos.length >
-        0
-      ) {
-        const {
-          error:
-            beneficiosError,
-        } = await supabase
-          .from(
-            "treinamentos_beneficios"
-          )
-          .insert(
-            beneficiosValidos
-          );
-
-        if (
-          beneficiosError
-        ) {
-          throw new Error(
-            `Erro ao salvar benefícios: ${beneficiosError.message}`
-          );
-        }
-      }
-
-      /* ===================================================
-         12. CERTIFICADO
-      =================================================== */
-
-      const {
-        error:
-          certificadoError,
-      } = await supabase
-        .from(
-          "treinamentos_certificados"
-        )
-        .insert({
-          curso_id:
-            cursoId,
-
-          titulo:
-            certificadoTitulo.trim() ||
-            "Certificado de conclusão",
-
-          descricao:
-            certificadoDescricao.trim() ||
-            null,
-
-          imagem_url: null,
-
-          ativo: true,
-
+      const slug = await gerarSlugUnico(supabase, titulo);
+      const imagemUrl = imagemCurso ? await uploadTrainingMedia(supabase, imagemCurso, "cursos") : null;
+      const fotoProfessorUrl = professorFoto ? await uploadTrainingMedia(supabase, professorFoto, "professores") : null;
+      const payload = {
+        course: {
+          titulo: titulo.trim(),
+          slug,
+          categoria_id: Number(categoriaId),
+          descricao: descricao.trim() || null,
+          titulo_pagina_individual: tituloPaginaIndividual.trim() || null,
+          descricao_pagina_individual: descricaoPaginaIndividual.trim() || null,
+          linha_destaque_card: linhaDestaqueCard.trim() || null,
+          voce_vai_aprender: voceVaiAprender.map((item) => item.trim()).filter(Boolean),
+          publico_alvo: publicoAlvo.trim() || null,
+          porque_aprender: porqueAprender.trim() || null,
+          seo_titulo: seoTitulo.trim() || null,
+          seo_descricao: seoDescricao.trim() || null,
+          seo_palavra_chave: seoPalavraChave.trim() || null,
+          botao_compra_html: botaoCompraHtml.trim() || null,
+          video_introdutorio_url: videoUrl.trim() || null,
+          imagem_url: imagemUrl,
+          status: statusParaSalvar,
+        },
+        teacher: {
+          nome: professorNome.trim(),
+          cargo: professorCargo.trim() || null,
+          descricao: professorDescricao.trim() || null,
+          foto_url: fotoProfessorUrl,
+        },
+        modules: modulos.filter((item) => item.titulo.trim()).map((item, index) => ({
+          titulo: item.titulo.trim(),
+          descricao: item.descricao.trim() || null,
+          ordem: index + 1,
+        })),
+        extras: gruposAulasExtras.flatMap((grupo, grupoIndex) =>
+          grupo.itens.filter((item) => item.titulo.trim()).map((item, index) => ({
+            titulo: item.titulo.trim(),
+            descricao: item.descricao?.trim() || null,
+            grupo_titulo: grupo.titulo.trim() || "Aulas Extras",
+            grupo_ordem: grupoIndex + 1,
+            ordem: index + 1,
+          })),
+        ),
+        benefits: beneficios.filter((item) => item.titulo.trim()).map((item, index) => ({
+          titulo: item.titulo.trim(),
+          descricao: item.descricao.trim() || null,
+          icone: item.icone,
+          ordem: index + 1,
+        })),
+        certificates: [{
+          titulo: certificadoTitulo.trim() || "Certificado de conclusão",
+          descricao: certificadoDescricao.trim() || null,
           ordem: 1,
-        });
-
-      if (
-        certificadoError
-      ) {
-        throw new Error(
-          `Erro ao salvar certificado: ${certificadoError.message}`
-        );
-      }
-
-      /* ===================================================
-         13. SUCESSO
-      =================================================== */
-
-      setSucesso(
-        statusParaSalvar ===
-          "rascunho"
-          ? "Treinamento salvo como rascunho com sucesso."
-          : statusParaSalvar ===
-              "publicado"
-            ? "Treinamento publicado com sucesso."
-            : "Treinamento salvo com sucesso."
-      );
-
-      setStatus(
-        statusParaSalvar
-      );
-
-      window.scrollTo({
-        top: 0,
-        behavior: "smooth",
+        }],
+      };
+      const { error } = await supabase.rpc("treinamentos_gravar_curso", {
+        p_id: null, p_revision: null, p_payload: payload,
       });
+      if (error) throw new Error(error.message);
 
-      /*
-       * Por enquanto voltamos para o dashboard,
-       * pois ainda vamos criar a listagem:
-       *
-       * /admin/treinamentos
-       */
-
-setTimeout(() => {
-  router.push("/admin/treinamentos");
-  router.refresh();
-}, 1200);
+      setSucesso(statusParaSalvar === "rascunho"
+        ? "Treinamento salvo como rascunho com sucesso."
+        : "Treinamento salvo com sucesso.");
+      setStatus(statusParaSalvar);
+      setTimeout(() => {
+        router.push("/admin/treinamentos");
+        router.refresh();
+      }, 1200);
     } catch (error) {
-      console.error(
-        "Erro ao salvar treinamento:",
-        error
-      );
-
-      /* ===================================================
-         ROLLBACK
-      =================================================== */
-
-      /*
-       * Como estamos fazendo vários inserts pelo navegador,
-       * não temos uma transação PostgreSQL única.
-       *
-       * Se ocorrer erro, tentamos apagar o que já foi criado.
-       */
-
-      if (cursoId) {
-        await supabase
-          .from(
-            "treinamentos_cursos"
-          )
-          .delete()
-          .eq("id", cursoId);
-      }
-
-      if (professorId) {
-        await supabase
-          .from(
-            "treinamentos_professores"
-          )
-          .delete()
-          .eq(
-            "id",
-            professorId
-          );
-      }
-
-      if (
-        arquivosEnviados.length >
-        0
-      ) {
-        await supabase.storage
-          .from(
-            "treinamentos-media"
-          )
-          .remove(
-            arquivosEnviados
-          );
-      }
-
-      const mensagem =
-        error instanceof Error
-          ? error.message
-          : "Erro inesperado ao salvar o treinamento.";
-
-      setErro(mensagem);
-
-      window.scrollTo({
-        top: 0,
-        behavior: "smooth",
-      });
+      setErro(error instanceof Error ? error.message : "Erro inesperado ao salvar o treinamento.");
     } finally {
       setSalvando(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 

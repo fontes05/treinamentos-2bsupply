@@ -73,6 +73,7 @@ export async function GET(request: NextRequest) {
       total: totals?.length ?? 0,
       active: totals?.filter((item) => item.status === "active").length ?? 0,
       inactive: totals?.filter((item) => item.status === "inactive").length ?? 0,
+      invited: totals?.filter((item) => item.status === "invited").length ?? 0,
     },
   });
 }
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   if (duplicate) return NextResponse.json({ error: "Já existe um usuário com este e-mail." }, { status: 409 });
 
-  const redirectTo = `${process.env.NEXT_PUBLIC_SITE_URL ?? request.nextUrl.origin}/admin/definir-senha`;
+  const redirectTo = new URL("/admin/definir-senha", process.env.NEXT_PUBLIC_SITE_URL ?? request.nextUrl.origin).href;
   const { data: inviteData, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     redirectTo,
     data: { full_name: fullName },
@@ -120,7 +121,7 @@ export async function POST(request: NextRequest) {
   if (inviteError || !inviteData.user) {
     const duplicateEmail = /already|registered|exists/i.test(inviteError?.message ?? "");
     return NextResponse.json(
-      { error: duplicateEmail ? "Este e-mail já está cadastrado no Supabase Auth." : `Não foi possível enviar o convite: ${inviteError?.message ?? "erro desconhecido"}` },
+      { error: duplicateEmail ? "Este usuário já possui uma conta cadastrada. Utilize a opção de recuperação de acesso." : "Não foi possível solicitar o convite. Tente novamente mais tarde." },
       { status: duplicateEmail ? 409 : 502 },
     );
   }

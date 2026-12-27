@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import {
   BookOpen,
@@ -12,23 +12,38 @@ import {
   FileText,
   GraduationCap,
   ImageIcon,
+  KeyRound,
   LayoutDashboard,
   Link2,
   ListChecks,
+  LogOut,
   PlusCircle,
   Search,
   Settings,
   Tags,
   Users,
   UsersRound,
+  UserCircle,
   type LucideIcon,
 } from "lucide-react";
 
 import {
   hasPermission,
+  ROLE_LABELS,
+  type AccessRole,
   type AdminModule,
   type PermissionMap,
 } from "@/lib/admin/permissions";
+import { createClient } from "@/lib/supabase/client";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const menuItems = [
   {
@@ -166,25 +181,65 @@ export default function AdminLayout({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [profile, setProfile] = useState<{
     full_name: string;
     email: string;
+    role: AccessRole;
     permissions: PermissionMap;
   } | null>(null);
+  const [profileNotice, setProfileNotice] = useState("");
 
   useEffect(() => {
     let active = true;
+    const reloadRestoredPage = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", reloadRestoredPage);
+    const { data: { subscription } } = createClient().auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        setProfile(null);
+        window.location.replace("/admin/login");
+      }
+    });
     fetch("/api/admin/me", { cache: "no-store" })
       .then(async (response) => response.ok ? response.json() : null)
       .then((payload) => {
         if (active && payload?.profile) setProfile(payload.profile);
       })
       .catch(() => undefined);
-    return () => { active = false; };
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+      window.removeEventListener("pageshow", reloadRestoredPage);
+    };
   }, []);
 
   const canView = (module: AdminModule) =>
     hasPermission(profile?.permissions, module, "view");
+
+  const requestOwnRecovery = async () => {
+    if (!profile?.email) return;
+    setProfileNotice("Solicitando link…");
+    try {
+      const response = await fetch("/api/auth/request-password-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: profile.email }),
+      });
+      const payload = await response.json();
+      setProfileNotice(response.ok ? payload.message : payload.error ?? "Não foi possível solicitar o link.");
+    } catch {
+      setProfileNotice("Não foi possível solicitar o link. Tente novamente.");
+    }
+  };
+
+  const logout = async () => {
+    const { error } = await createClient().auth.signOut({ scope: "local" });
+    if (error) {
+      setProfileNotice("Não foi possível sair. Tente novamente.");
+    }
+  };
 
   const treinamentosAberto = matchesRoute(
     pathname,
@@ -433,6 +488,7 @@ export default function AdminLayout({
             </div>
 
             <div className="flex items-center gap-3">
+              {profileNotice && <p role="status" className="absolute right-4 top-full max-w-xs rounded-md bg-white p-2 text-xs text-emerald-700 shadow">{profileNotice}</p>}
               <div className="hidden text-right sm:block">
                 <p className="text-sm font-semibold !text-[#18181b]">
                   {profile?.full_name ?? "Administrador"}
@@ -443,14 +499,28 @@ export default function AdminLayout({
                 </p>
               </div>
 
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ecfdf5] text-sm font-bold !text-[#00875a]">
-                {(profile?.full_name ?? "Administrador")
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((part) => part[0])
-                  .join("")
-                  .toUpperCase()}
-              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label="Abrir menu do perfil"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-[#ecfdf5] text-sm font-bold !text-[#00875a] outline-none ring-emerald-500 focus-visible:ring-2"
+                >
+                  {(profile?.full_name ?? "Administrador").split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="px-2 py-2">
+                      <span className="block text-sm text-zinc-900">{profile?.full_name ?? "Administrador"}</span>
+                      <span className="mt-0.5 block truncate font-normal text-zinc-500">{profile?.email ?? "Carregando…"}</span>
+                      {profile && <span className="mt-0.5 block text-zinc-500">{ROLE_LABELS[profile.role]}</span>}
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={() => router.push("/admin/meu-perfil")}><UserCircle /> Meu perfil</DropdownMenuItem>
+                    <DropdownMenuItem onClick={requestOwnRecovery}><KeyRound /> Alterar senha</DropdownMenuItem>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={logout}><LogOut /> Sair desta sessão</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </header>
 

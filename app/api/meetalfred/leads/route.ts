@@ -1,3 +1,5 @@
+import { requireAdminPermission } from "@/lib/admin/server-auth";
+import { isSameSiteOrigin } from "@/lib/admin/request-origin";
 import {
   NextRequest,
   NextResponse,
@@ -179,6 +181,10 @@ function extractLeadId(
 export async function POST(
   request: NextRequest,
 ) {
+  if (!isSameSiteOrigin(request)) return NextResponse.json({ error: "Origem inválida." }, { status: 403 });
+  const authorization = await requireAdminPermission("enrollments", "edit");
+  if (!authorization.ok) return authorization.response;
+
   try {
     /* =====================================================
        API KEY

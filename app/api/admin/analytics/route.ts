@@ -7,7 +7,8 @@ import {
   NextResponse,
 } from "next/server";
 
-import { requireAdminPermission } from "@/lib/admin/server-auth";
+import { requireActiveAdmin } from "@/lib/admin/server-auth";
+import { hasPermission } from "@/lib/admin/permissions";
 
 export const runtime =
   "nodejs";
@@ -372,8 +373,12 @@ function agruparOrigens(
 export async function GET(
   request: NextRequest,
 ) {
-  const authorization = await requireAdminPermission("reports", "view");
+  const authorization = await requireActiveAdmin();
   if (!authorization.ok) return authorization.response;
+  if (!hasPermission(authorization.profile.permissions, "reports", "view") &&
+      !hasPermission(authorization.profile.permissions, "dashboard", "view")) {
+    return NextResponse.json({ error: "Acesso não autorizado." }, { status: 403 });
+  }
 
   try {
     if (!propertyId) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -158,13 +158,14 @@ function PermissionEditor({ value, onChange, disabled }: { value: PermissionMap;
 export function UserManagement() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [actorPermissions, setActorPermissions] = useState<PermissionMap | null>(null);
-  const [indicators, setIndicators] = useState({ total: 0, active: 0, inactive: 0 });
+  const [indicators, setIndicators] = useState({ total: 0, active: 0, inactive: 0, invited: 0 });
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const requestPending = useRef(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [confirmUser, setConfirmUser] = useState<AdminUser | null>(null);
@@ -206,6 +207,8 @@ export function UserManagement() {
   }, [load, search]);
 
   const request = async (url: string, options: RequestInit) => {
+    if (requestPending.current) return false;
+    requestPending.current = true;
     setSaving(true);
     setNotice(null);
     try {
@@ -219,6 +222,7 @@ export function UserManagement() {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Erro inesperado." });
       return false;
     } finally {
+      requestPending.current = false;
       setSaving(false);
     }
   };
@@ -262,11 +266,12 @@ export function UserManagement() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[
           { label: "Total de usuários", value: indicators.total, icon: UsersRound, color: "bg-blue-50 text-blue-700" },
           { label: "Usuários ativos", value: indicators.active, icon: UserCheck, color: "bg-emerald-50 text-emerald-700" },
           { label: "Usuários inativos", value: indicators.inactive, icon: UserRoundX, color: "bg-amber-50 text-amber-700" },
+          { label: "Convites pendentes", value: indicators.invited, icon: MailPlus, color: "bg-violet-50 text-violet-700" },
         ].map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="border-zinc-200 shadow-sm"><CardContent className="flex items-center justify-between p-5"><div><p className="text-sm text-zinc-500">{label}</p><p className="mt-2 text-3xl font-bold text-zinc-950">{loading ? "—" : value}</p></div><div className={`rounded-xl p-3 ${color}`}><Icon className="size-5" /></div></CardContent></Card>
         ))}

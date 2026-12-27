@@ -1,5 +1,7 @@
 "use client";
 
+import { hasClientAdminPermission } from "@/lib/admin/client-authorization";
+
 import {
   useCallback,
   useEffect,
@@ -320,18 +322,9 @@ export default function RedirecionamentosPage() {
              ADMIN
           =============================================== */
 
-          const {
-            data:
-              isAdmin,
-            error:
-              adminError,
-          } =
-            await supabase.rpc(
-              "treinamentos_is_admin"
-            );
+          const isAdmin = await hasClientAdminPermission(supabase, "redirects", "view");
 
           if (
-            adminError ||
             isAdmin !== true
           ) {
             throw new Error(

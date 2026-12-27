@@ -1,5 +1,6 @@
 "use client";
 
+import { uploadTrainingMedia } from "@/lib/supabase/training-media";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import {
   FolderOpen,
@@ -38,7 +39,6 @@ export default function CategoriasPage() {
   const [iconeSvg, setIconeSvg] = useState<File | null>(null);
   const [iconeSvgPreview, setIconeSvgPreview] = useState("");
   const [iconeSvgAtualUrl, setIconeSvgAtualUrl] = useState("");
-  const [iconeSvgOriginalUrl, setIconeSvgOriginalUrl] = useState("");
 
   const [editandoId, setEditandoId] = useState<number | null>(null);
 
@@ -92,52 +92,6 @@ export default function CategoriasPage() {
         "Por segurança, o SVG não pode conter scripts ou eventos JavaScript."
       );
     }
-  }
-
-  function extrairStoragePath(publicUrl: string | null) {
-    if (!publicUrl) {
-      return null;
-    }
-
-    const marker =
-      "/storage/v1/object/public/treinamentos-media/";
-
-    const index = publicUrl.indexOf(marker);
-
-    if (index === -1) {
-      return null;
-    }
-
-    return decodeURIComponent(
-      publicUrl.substring(index + marker.length)
-    );
-  }
-
-  async function uploadSvg(file: File) {
-    await validarSvg(file);
-
-    const path = `categorias/${crypto.randomUUID()}.svg`;
-
-    const { error } = await supabase.storage
-      .from("treinamentos-media")
-      .upload(path, file, {
-        cacheControl: "3600",
-        upsert: false,
-        contentType: "image/svg+xml",
-      });
-
-    if (error) {
-      throw new Error(`Erro ao enviar SVG: ${error.message}`);
-    }
-
-    const { data } = supabase.storage
-      .from("treinamentos-media")
-      .getPublicUrl(path);
-
-    return {
-      path,
-      url: data.publicUrl,
-    };
   }
 
   async function handleSvgChange(
@@ -241,16 +195,12 @@ async function carregarCategorias() {
 
     const slug = gerarSlug(nome);
 
-    let novoSvgPath: string | null = null;
-
     try {
       let svgFinalUrl = iconeSvgAtualUrl || null;
 
       if (iconeSvg) {
-        const upload = await uploadSvg(iconeSvg);
-
-        novoSvgPath = upload.path;
-        svgFinalUrl = upload.url;
+        await validarSvg(iconeSvg);
+        svgFinalUrl = await uploadTrainingMedia(supabase, iconeSvg, "categorias");
       }
 
       const dadosCategoria = {
@@ -273,12 +223,6 @@ async function carregarCategorias() {
             });
 
       if (error) {
-        if (novoSvgPath) {
-          await supabase.storage
-            .from("treinamentos-media")
-            .remove([novoSvgPath]);
-        }
-
         console.error(error);
 
         if (error.code === "23505") {
@@ -290,39 +234,9 @@ async function carregarCategorias() {
         return;
       }
 
-      /*
-       * Se o ícone antigo foi substituído ou removido,
-       * apagamos o arquivo anterior do Storage.
-       */
-      if (
-        iconeSvgOriginalUrl &&
-        svgFinalUrl !== iconeSvgOriginalUrl
-      ) {
-        const oldPath = extrairStoragePath(iconeSvgOriginalUrl);
-
-        if (oldPath) {
-          const { error: removeError } = await supabase.storage
-            .from("treinamentos-media")
-            .remove([oldPath]);
-
-          if (removeError) {
-            console.warn(
-              "Não foi possível apagar o SVG antigo:",
-              removeError
-            );
-          }
-        }
-      }
-
       limparFormulario();
       await carregarCategorias();
     } catch (error) {
-      if (novoSvgPath) {
-        await supabase.storage
-          .from("treinamentos-media")
-          .remove([novoSvgPath]);
-      }
-
       console.error(error);
 
       alert(
@@ -351,7 +265,6 @@ async function carregarCategorias() {
     setIconeSvg(null);
     setIconeSvgPreview("");
     setIconeSvgAtualUrl(categoria.icone_svg_url || "");
-    setIconeSvgOriginalUrl(categoria.icone_svg_url || "");
 
     window.scrollTo({
       top: 0,
@@ -375,7 +288,6 @@ async function carregarCategorias() {
     setIconeSvg(null);
     setIconeSvgPreview("");
     setIconeSvgAtualUrl("");
-    setIconeSvgOriginalUrl("");
   }
 
   // =====================================================
@@ -427,23 +339,6 @@ async function carregarCategorias() {
       }
 
       return;
-    }
-
-    if (categoria.icone_svg_url) {
-      const path = extrairStoragePath(categoria.icone_svg_url);
-
-      if (path) {
-        const { error: removeError } = await supabase.storage
-          .from("treinamentos-media")
-          .remove([path]);
-
-        if (removeError) {
-          console.warn(
-            "Não foi possível apagar o SVG da categoria:",
-            removeError
-          );
-        }
-      }
     }
 
     void carregarCategorias();

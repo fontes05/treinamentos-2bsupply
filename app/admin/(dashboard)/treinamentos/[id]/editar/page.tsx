@@ -1,5 +1,7 @@
 "use client";
 
+import { hasClientAdminPermission } from "@/lib/admin/client-authorization";
+
 import {
   ChangeEvent,
   FormEvent,
@@ -15,6 +17,7 @@ import {
 } from "next/navigation";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { uploadTrainingMedia } from "@/lib/supabase/training-media";
 
 import {
   AlertCircle,
@@ -185,45 +188,6 @@ function slugify(value: string) {
 }
 
 /* ---------------------------------------------------------
-   EXTENSÃO
---------------------------------------------------------- */
-
-function getFileExtension(
-  file: File
-) {
-  const parts =
-    file.name.split(".");
-
-  if (parts.length < 2) {
-    if (
-      file.type ===
-      "image/png"
-    ) {
-      return "png";
-    }
-
-    if (
-      file.type ===
-      "image/webp"
-    ) {
-      return "webp";
-    }
-
-    return "jpg";
-  }
-
-  return (
-    parts
-      .pop()
-      ?.toLowerCase()
-      .replace(
-        /[^a-z0-9]/g,
-        ""
-      ) || "jpg"
-  );
-}
-
-/* ---------------------------------------------------------
    VALIDAR IMAGEM
 --------------------------------------------------------- */
 
@@ -256,35 +220,6 @@ function validarImagem(
       "A imagem deve ter no máximo 5 MB."
     );
   }
-}
-
-/* ---------------------------------------------------------
-   PEGAR PATH DO STORAGE
---------------------------------------------------------- */
-
-function extrairStoragePath(
-  publicUrl: string | null
-) {
-  if (!publicUrl) {
-    return null;
-  }
-
-  const marker =
-    "/storage/v1/object/public/treinamentos-media/";
-
-  const index =
-    publicUrl.indexOf(marker);
-
-  if (index === -1) {
-    return null;
-  }
-
-  return decodeURIComponent(
-    publicUrl.substring(
-      index +
-        marker.length
-    )
-  );
 }
 
 /* ---------------------------------------------------------
@@ -538,13 +473,6 @@ const [
      PROFESSOR
   ======================================================= */
 
-  const [
-    professorId,
-    setProfessorId,
-  ] =
-    useState<
-      string | null
-    >(null);
 
   const [
     professorNome,
@@ -632,13 +560,8 @@ const [
    * apagar do Storage imagens de certificados que
    * forem removidos ou substituídos.
    */
-  const [
-    imagensCertificadosOriginais,
-    setImagensCertificadosOriginais,
-  ] =
-    useState<
-      string[]
-    >([]);
+  const [revision, setRevision] = useState<string | null>(null);
+  const [persistedItemIds, setPersistedItemIds] = useState<Set<string>>(new Set());
 
 
     /* =======================================================
@@ -671,12 +594,16 @@ const [
 
     async function carregar() {
       setCarregando(true);
+      setRevision(null);
       setErro("");
 
       const supabase =
         createClient();
 
       try {
+        const start = await supabase.rpc("treinamentos_curso_revisao", { p_id: cursoId });
+        if (start.error || !start.data) throw new Error("Não foi possível carregar a revisão do treinamento.");
+
         /* ===============================================
            CATEGORIAS
         =============================================== */
@@ -956,6 +883,7 @@ setBotaoCompraHtml(
             "curso_id",
             cursoId
           )
+          .eq("ativo", true)
           .order(
             "ordem",
             {
@@ -1031,6 +959,7 @@ setBotaoCompraHtml(
             "curso_id",
             cursoId
           )
+          .eq("ativo", true)
           .order(
             "grupo_ordem",
             {
@@ -1151,6 +1080,7 @@ setBotaoCompraHtml(
             "curso_id",
             cursoId
           )
+          .eq("ativo", true)
           .order(
             "ordem",
             {
@@ -1226,6 +1156,7 @@ setBotaoCompraHtml(
             "curso_id",
             cursoId
           )
+          .eq("ativo", true)
           .order(
             "ordem",
             {
@@ -1276,23 +1207,6 @@ setBotaoCompraHtml(
             )
           );
 
-          setImagensCertificadosOriginais(
-            certificadosData
-              .map(
-                (
-                  certificado
-                ) =>
-                  certificado.imagem_url
-              )
-              .filter(
-                (
-                  url
-                ): url is string =>
-                  Boolean(
-                    url
-                  )
-              )
-          );
         } else {
           setCertificados([
             {
@@ -1316,9 +1230,6 @@ setBotaoCompraHtml(
             },
           ]);
 
-          setImagensCertificadosOriginais(
-            []
-          );
         }
 
         /* ===============================================
@@ -1398,10 +1309,6 @@ setBotaoCompraHtml(
           const dadosProfessor =
             professor as ProfessorCarregado;
 
-          setProfessorId(
-            dadosProfessor.id
-          );
-
           setProfessorNome(
             dadosProfessor.nome ||
               ""
@@ -1422,6 +1329,16 @@ setBotaoCompraHtml(
               ""
           );
         }
+
+        const end = await supabase.rpc("treinamentos_curso_revisao", { p_id: cursoId });
+        if (end.error || end.data !== start.data) {
+          throw new Error("O treinamento mudou durante o carregamento. Recarregue a página.");
+        }
+        setPersistedItemIds(new Set(
+          [modulosData, aulasExtrasData, beneficiosData, certificadosData]
+            .flatMap((items) => (items ?? []).map((item) => String(item.id))),
+        ));
+        setRevision(start.data);
       } catch (
         error
       ) {
@@ -2020,79 +1937,6 @@ setBotaoCompraHtml(
      UPLOAD
   ======================================================= */
 
-  async function uploadImagem(
-    supabase: SupabaseClient,
-    file: File,
-    pasta: string
-  ) {
-    validarImagem(file);
-
-    const extension =
-      getFileExtension(
-        file
-      );
-
-    const fileName =
-      `${crypto.randomUUID()}.${extension}`;
-
-    const path =
-      `${pasta}/${fileName}`;
-
-    const {
-      error:
-        uploadError,
-    } =
-      await supabase.storage
-        .from(
-          "treinamentos-media"
-        )
-        .upload(
-          path,
-          file,
-          {
-            cacheControl:
-              "3600",
-
-            upsert:
-              false,
-
-            contentType:
-              file.type,
-          }
-        );
-
-    if (
-      uploadError
-    ) {
-      throw new Error(
-        `Erro ao enviar imagem: ${uploadError.message}`
-      );
-    }
-
-    const {
-      data:
-        publicUrlData,
-    } =
-      supabase.storage
-        .from(
-          "treinamentos-media"
-        )
-        .getPublicUrl(
-          path
-        );
-
-    return {
-      path,
-
-      url:
-        publicUrlData.publicUrl,
-    };
-  }
-
-  /* =======================================================
-     SALVAR
-  ======================================================= */
-
   async function salvar() {
     if (salvando) {
       return;
@@ -2176,905 +2020,112 @@ setBotaoCompraHtml(
     const supabase =
       createClient();
 
-    const novosArquivos:
-      string[] = [];
-
     try {
-      /* ===============================================
-         ADMIN
-      =============================================== */
-
-      const {
-        data:
-          isAdmin,
-        error:
-          adminError,
-      } =
-        await supabase.rpc(
-          "treinamentos_is_admin"
-        );
-
-      if (
-        adminError ||
-        isAdmin !== true
-      ) {
-        throw new Error(
-          "Você não possui permissão para editar este treinamento."
-        );
+      if (!revision) throw new Error("Recarregue o treinamento antes de salvar.");
+      if (!(await hasClientAdminPermission(supabase, "trainings", "edit"))) {
+        throw new Error("Você não possui permissão para editar este treinamento.");
       }
 
-      /* ===============================================
-         SLUG
-      =============================================== */
+      const slug = await validarSlugUnico(supabase, slugCurso, cursoId);
+      const parsePrice = (value: string) => {
+        if (!value.trim()) return null;
+        const number = Number(value.replace(",", "."));
+        if (!Number.isFinite(number)) throw new Error("Informe preços válidos.");
+        return number;
+      };
+      const prices = { preco_de: parsePrice(precoDe), preco_para: parsePrice(precoPara) };
+      const imagemUrl = imagemCurso ? await uploadTrainingMedia(supabase, imagemCurso, "cursos") : imagemAtualUrl || null;
+      const fotoProfessorUrl = professorFoto
+        ? await uploadTrainingMedia(supabase, professorFoto, "professores")
+        : professorFotoAtualUrl || null;
 
-      const slug =
-        await validarSlugUnico(
-          supabase,
-          slugCurso,
-          cursoId
-        );
-
-      /* ===============================================
-         IMAGEM CURSO
-      =============================================== */
-
-      let novaImagemUrl =
-        imagemAtualUrl ||
-        null;
-
-      let novaImagemPath:
-        | string
-        | null = null;
-
-      if (
-        imagemCurso
-      ) {
-        const upload =
-          await uploadImagem(
-            supabase,
-            imagemCurso,
-            "cursos"
-          );
-
-        novaImagemUrl =
-          upload.url;
-
-        novaImagemPath =
-          upload.path;
-
-        novosArquivos.push(
-          upload.path
-        );
+      const persistedId = (id: string) => persistedItemIds.has(String(id)) ? String(id) : null;
+      const certificates = [];
+      for (const [index, item] of certificados.filter((item) => item.titulo.trim()).entries()) {
+        certificates.push({
+          id: persistedId(item.id),
+          titulo: item.titulo.trim(),
+          descricao: item.descricao.trim() || null,
+          imagem_url: item.novaImagem ? await uploadTrainingMedia(supabase, item.novaImagem, "certificados") : item.imagem_url,
+          ordem: index + 1,
+        });
       }
 
-      /* ===============================================
-         UPDATE CURSO
-      =============================================== */
-
-      const {
-        error:
-          cursoError,
-      } = await supabase
-        .from(
-          "treinamentos_cursos"
-        )
-        .update({
-          titulo:
-            titulo.trim(),
-
+      const payload = {
+        course: {
+          titulo: titulo.trim(),
           slug,
-
-          categoria_id:
-            Number(
-              categoriaId
-            ),
-
-          descricao:
-            descricao.trim() ||
-            null,
-
-          titulo_pagina_individual:
-            tituloPaginaIndividual.trim() ||
-            null,
-
-          descricao_pagina_individual:
-            descricaoPaginaIndividual.trim() ||
-            null,
-
-          linha_destaque_card:
-            linhaDestaqueCard.trim() ||
-            null,
-
-          voce_vai_aprender:
-            voceVaiAprender
-              .map(
-                (item) =>
-                  item.trim()
-              )
-              .filter(Boolean),
-
-          publico_alvo:
-            publicoAlvo.trim() ||
-            null,
-
-          porque_aprender:
-            porqueAprender.trim() ||
-            null,
-
-          objetivo_geral:
-            objetivoGeral.trim() ||
-            null,
-
-          beneficios_curso:
-            beneficiosCurso.trim() ||
-            null,
-
-          competencias_desenvolvidas:
-            competenciasDesenvolvidas.trim() ||
-            null,
-
-          metodologia_aprendizagem:
-            metodologiaAprendizagem.trim() ||
-            null,
-
-          avaliacao_certificacao:
-            avaliacaoCertificacao.trim() ||
-            null,
-
-          resultado_esperado:
-            resultadoEsperado.trim() ||
-            null,
-
-            seo_titulo:
-  seoTitulo.trim() ||
-  null,
-
-seo_descricao:
-  seoDescricao.trim() ||
-  null,
-
-seo_palavra_chave:
-  seoPalavraChave.trim() ||
-  null,
-
-          imagem_url:
-            novaImagemUrl,
-
-         video_introdutorio_url:
-  videoUrl.trim() ||
-  null,
-
-preco_de:
-  precoDe.trim()
-    ? Number(
-        precoDe.replace(",", ".")
-      )
-    : null,
-
-preco_para:
-  precoPara.trim()
-    ? Number(
-        precoPara.replace(",", ".")
-      )
-    : null,
-
-parcelamento:
-  parcelamento.trim() ||
-  null,
-
-link_inscricao:
-  linkInscricao.trim() ||
-  null,
-
-nome_botao_curso:
-  nomeBotaoCurso.trim() ||
-  "Inscreva-se agora",
-
-botao_compra_html:
-  botaoCompraHtml.trim() ||
-  null,
-
-status,
-        })
-        .eq(
-          "id",
-          cursoId
-        );
-
-      if (
-        cursoError
-      ) {
-        throw new Error(
-          `Erro ao atualizar treinamento: ${cursoError.message}`
-        );
-      }
-
-      /* ===============================================
-         PROFESSOR
-      =============================================== */
-
-      let professorFinalId =
-        professorId;
-
-      if (
-        !professorFinalId
-      ) {
-        const {
-          data:
-            novoProfessor,
-          error:
-            novoProfessorError,
-        } = await supabase
-          .from(
-            "treinamentos_professores"
-          )
-          .insert({
-            nome:
-              professorNome.trim(),
-
-            cargo:
-              professorCargo.trim() ||
-              null,
-
-            descricao:
-              professorDescricao.trim() ||
-              null,
-
-            foto_url:
-              null,
-
-            linkedin_url:
-              null,
-
-            ativo:
-              true,
-          })
-          .select(
-            "id"
-          )
-          .single();
-
-        if (
-          novoProfessorError
-        ) {
-          throw new Error(
-            `Erro ao criar professor: ${novoProfessorError.message}`
-          );
-        }
-
-        professorFinalId =
-          novoProfessor.id;
-
-        const {
-          error:
-            relacaoError,
-        } = await supabase
-          .from(
-            "treinamentos_curso_professores"
-          )
-          .insert({
-            curso_id:
-              cursoId,
-
-            professor_id:
-              professorFinalId,
-
-            papel:
-              "Professor",
-
-            ordem:
-              0,
-          });
-
-        if (
-          relacaoError
-        ) {
-          throw new Error(
-            `Erro ao associar professor: ${relacaoError.message}`
-          );
-        }
-
-        setProfessorId(
-          professorFinalId
-        );
-      }
-
-      if (
-        !professorFinalId
-      ) {
-        throw new Error(
-          "Não foi possível identificar o professor."
-        );
-      }
-
-      /* ===============================================
-         FOTO PROFESSOR
-      =============================================== */
-
-      let novaFotoProfessorUrl =
-        professorFotoAtualUrl ||
-        null;
-
-      if (
-        professorFoto
-      ) {
-        const upload =
-          await uploadImagem(
-            supabase,
-            professorFoto,
-            "professores"
-          );
-
-        novaFotoProfessorUrl =
-          upload.url;
-
-        novosArquivos.push(
-          upload.path
-        );
-      }
-
-      const {
-        error:
-          professorUpdateError,
-      } = await supabase
-        .from(
-          "treinamentos_professores"
-        )
-        .update({
-          nome:
-            professorNome.trim(),
-
-          cargo:
-            professorCargo.trim() ||
-            null,
-
-          descricao:
-            professorDescricao.trim() ||
-            null,
-
-          foto_url:
-            novaFotoProfessorUrl,
-        })
-        .eq(
-          "id",
-          professorFinalId
-        );
-
-      if (
-        professorUpdateError
-      ) {
-        throw new Error(
-          `Erro ao atualizar professor: ${professorUpdateError.message}`
-        );
-      }
-
-      /* ===============================================
-         MÓDULOS
-      =============================================== */
-
-      const {
-        error:
-          deleteModulosError,
-      } = await supabase
-        .from(
-          "treinamentos_modulos"
-        )
-        .delete()
-        .eq(
-          "curso_id",
-          cursoId
-        );
-
-      if (
-        deleteModulosError
-      ) {
-        throw new Error(
-          `Erro ao atualizar módulos: ${deleteModulosError.message}`
-        );
-      }
-
-      const modulosValidos =
-        modulos
-          .filter(
-            (item) =>
-              item.titulo.trim()
-          )
-          .map(
-            (
-              item,
-              index
-            ) => ({
-              curso_id:
-                cursoId,
-
-              titulo:
-                item.titulo.trim(),
-
-              /*
-               * O editor Tiptap salva HTML aqui.
-               */
-              descricao:
-                item.descricao.trim() ||
-                null,
-
-              ordem:
-                index +
-                1,
-
-              ativo:
-                true,
-            })
-          );
-
-      if (
-        modulosValidos.length >
-        0
-      ) {
-        const {
-          error:
-            insertModulosError,
-        } = await supabase
-          .from(
-            "treinamentos_modulos"
-          )
-          .insert(
-            modulosValidos
-          );
-
-        if (
-          insertModulosError
-        ) {
-          throw new Error(
-            `Erro ao salvar módulos: ${insertModulosError.message}`
-          );
-        }
-      }
-
-      /* ===============================================
-         AULAS EXTRAS
-      =============================================== */
-
-      const {
-        error:
-          deleteAulasExtrasError,
-      } = await supabase
-        .from(
-          "treinamentos_aulas_extras"
-        )
-        .delete()
-        .eq(
-          "curso_id",
-          cursoId
-        );
-
-      if (
-        deleteAulasExtrasError
-      ) {
-        throw new Error(
-          `Erro ao atualizar aulas extras: ${deleteAulasExtrasError.message}`
-        );
-      }
-
-      const aulasExtrasValidas =
-        gruposAulasExtras.flatMap(
-          (
-            grupo,
-            grupoIndex
-          ) =>
-            grupo.itens
-              .filter(
-                (item) =>
-                  item.titulo.trim()
-              )
-              .map(
-                (
-                  item,
-                  itemIndex
-                ) => ({
-                  curso_id:
-                    cursoId,
-
-                  grupo_titulo:
-                    grupo.titulo.trim() ||
-                    "Aulas Extras",
-
-                  grupo_ordem:
-                    grupoIndex +
-                    1,
-
-                  titulo:
-                    item.titulo.trim(),
-
-                  descricao:
-                    item.descricao?.trim() ||
-                    null,
-
-                  ordem:
-                    itemIndex +
-                    1,
-
-                  ativo:
-                    true,
-                })
-              )
-        );
-
-      if (
-        aulasExtrasValidas.length >
-        0
-      ) {
-        const {
-          error:
-            insertAulasExtrasError,
-        } = await supabase
-          .from(
-            "treinamentos_aulas_extras"
-          )
-          .insert(
-            aulasExtrasValidas
-          );
-
-        if (
-          insertAulasExtrasError
-        ) {
-          throw new Error(
-            `Erro ao salvar aulas extras: ${insertAulasExtrasError.message}`
-          );
-        }
-      }
-
-      /* ===============================================
-         BENEFÍCIOS
-      =============================================== */
-
-      const {
-        error:
-          deleteBeneficiosError,
-      } = await supabase
-        .from(
-          "treinamentos_beneficios"
-        )
-        .delete()
-        .eq(
-          "curso_id",
-          cursoId
-        );
-
-      if (
-        deleteBeneficiosError
-      ) {
-        throw new Error(
-          `Erro ao atualizar benefícios: ${deleteBeneficiosError.message}`
-        );
-      }
-
-      const beneficiosValidos =
-        beneficios
-          .filter(
-            (item) =>
-              item.titulo.trim()
-          )
-          .map(
-            (
-              item,
-              index
-            ) => ({
-              curso_id:
-                cursoId,
-
-              titulo:
-                item.titulo.trim(),
-
-              /*
-               * Não usamos mais descrição
-               * nos benefícios.
-               */
-              descricao:
-                null,
-
-              icone:
-                item.icone,
-
-              ordem:
-                index +
-                1,
-
-              ativo:
-                true,
-            })
-          );
-
-      if (
-        beneficiosValidos.length >
-        0
-      ) {
-        const {
-          error:
-            insertBeneficiosError,
-        } = await supabase
-          .from(
-            "treinamentos_beneficios"
-          )
-          .insert(
-            beneficiosValidos
-          );
-
-        if (
-          insertBeneficiosError
-        ) {
-          throw new Error(
-            `Erro ao salvar benefícios: ${insertBeneficiosError.message}`
-          );
-        }
-      }
-
-      /* ===============================================
-         CERTIFICADOS
-      =============================================== */
-
-      const {
-        error:
-          deleteCertificadosError,
-      } = await supabase
-        .from(
-          "treinamentos_certificados"
-        )
-        .delete()
-        .eq(
-          "curso_id",
-          cursoId
-        );
-
-      if (
-        deleteCertificadosError
-      ) {
-        throw new Error(
-          `Erro ao atualizar certificados: ${deleteCertificadosError.message}`
-        );
-      }
-
-      /*
-       * Vamos guardar as URLs finais para descobrir
-       * quais imagens antigas deixaram de ser usadas.
-       */
-      const urlsCertificadosFinais:
-        string[] = [];
-
-      for (
-        let index = 0;
-        index <
-        certificados.length;
-        index++
-      ) {
-        const certificado =
-          certificados[index];
-
-        if (
-          !certificado.titulo.trim()
-        ) {
-          continue;
-        }
-
-        let imagemUrl =
-          certificado.imagem_url;
-
-        /*
-         * Nova imagem selecionada.
-         */
-        if (
-          certificado.novaImagem
-        ) {
-          const upload =
-            await uploadImagem(
-              supabase,
-              certificado.novaImagem,
-              "certificados"
-            );
-
-          novosArquivos.push(
-            upload.path
-          );
-
-          imagemUrl =
-            upload.url;
-        }
-
-        if (
-          imagemUrl
-        ) {
-          urlsCertificadosFinais.push(
-            imagemUrl
-          );
-        }
-
-        const {
-          error:
-            certificadoError,
-        } = await supabase
-          .from(
-            "treinamentos_certificados"
-          )
-          .insert({
-            curso_id:
-              cursoId,
-
-            titulo:
-              certificado.titulo.trim(),
-
-            descricao:
-              certificado.descricao.trim() ||
-              null,
-
-            imagem_url:
-              imagemUrl ||
-              null,
-
-            ativo:
-              true,
-
-            ordem:
-              index +
-              1,
-          });
-
-        if (
-          certificadoError
-        ) {
-          throw new Error(
-            `Erro ao salvar certificado: ${certificadoError.message}`
-          );
-        }
-      }
-
-      /* ===============================================
-         APAGAR IMAGEM ANTIGA DO CURSO
-      =============================================== */
-
-      if (
-        imagemCurso &&
-        imagemAtualUrl
-      ) {
-        const oldPath =
-          extrairStoragePath(
-            imagemAtualUrl
-          );
-
-        if (
-          oldPath &&
-          oldPath !==
-            novaImagemPath
-        ) {
-          await supabase.storage
-            .from(
-              "treinamentos-media"
-            )
-            .remove([
-              oldPath,
-            ]);
-        }
-      }
-
-      /* ===============================================
-         APAGAR FOTO ANTIGA PROFESSOR
-      =============================================== */
-
-      if (
-        professorFoto &&
-        professorFotoAtualUrl
-      ) {
-        const oldPath =
-          extrairStoragePath(
-            professorFotoAtualUrl
-          );
-
-        if (
-          oldPath
-        ) {
-          await supabase.storage
-            .from(
-              "treinamentos-media"
-            )
-            .remove([
-              oldPath,
-            ]);
-        }
-      }
-
-      /* ===============================================
-         APAGAR IMAGENS ANTIGAS DE CERTIFICADOS
-      =============================================== */
-
-      for (
-        const urlOriginal
-        of imagensCertificadosOriginais
-      ) {
-        if (
-          urlsCertificadosFinais.includes(
-            urlOriginal
-          )
-        ) {
-          continue;
-        }
-
-        const oldPath =
-          extrairStoragePath(
-            urlOriginal
-          );
-
-        if (
-          oldPath
-        ) {
-          await supabase.storage
-            .from(
-              "treinamentos-media"
-            )
-            .remove([
-              oldPath,
-            ]);
-        }
-      }
-
-      /* ===============================================
-         SUCESSO
-      =============================================== */
-
-      setSucesso(
-        "Treinamento atualizado com sucesso."
-      );
-
-      window.scrollTo({
-        top: 0,
-        behavior:
-          "smooth",
+          categoria_id: Number(categoriaId),
+          descricao: descricao.trim() || null,
+          titulo_pagina_individual: tituloPaginaIndividual.trim() || null,
+          descricao_pagina_individual: descricaoPaginaIndividual.trim() || null,
+          linha_destaque_card: linhaDestaqueCard.trim() || null,
+          voce_vai_aprender: voceVaiAprender.map((item) => item.trim()).filter(Boolean),
+          publico_alvo: publicoAlvo.trim() || null,
+          porque_aprender: porqueAprender.trim() || null,
+          seo_titulo: seoTitulo.trim() || null,
+          seo_descricao: seoDescricao.trim() || null,
+          seo_palavra_chave: seoPalavraChave.trim() || null,
+          botao_compra_html: botaoCompraHtml.trim() || null,
+          video_introdutorio_url: videoUrl.trim() || null,
+          objetivo_geral: objetivoGeral.trim() || null,
+          beneficios_curso: beneficiosCurso.trim() || null,
+          competencias_desenvolvidas: competenciasDesenvolvidas.trim() || null,
+          metodologia_aprendizagem: metodologiaAprendizagem.trim() || null,
+          avaliacao_certificacao: avaliacaoCertificacao.trim() || null,
+          resultado_esperado: resultadoEsperado.trim() || null,
+          imagem_url: imagemUrl,
+          ...prices,
+          parcelamento: parcelamento.trim() || null,
+          link_inscricao: linkInscricao.trim() || null,
+          nome_botao_curso: nomeBotaoCurso.trim() || "Inscreva-se agora",
+          status,
+        },
+        teacher: {
+          nome: professorNome.trim(),
+          cargo: professorCargo.trim() || null,
+          descricao: professorDescricao.trim() || null,
+          foto_url: fotoProfessorUrl,
+        },
+        modules: modulos.filter((item) => item.titulo.trim()).map((item, index) => ({
+          id: persistedId(item.id),
+          titulo: item.titulo.trim(),
+          descricao: item.descricao.trim() || null,
+          ordem: index + 1,
+        })),
+        extras: gruposAulasExtras.flatMap((grupo, grupoIndex) =>
+          grupo.itens.filter((item) => item.titulo.trim()).map((item, index) => ({
+            id: persistedId(item.id),
+            titulo: item.titulo.trim(),
+            descricao: item.descricao?.trim() || null,
+            grupo_titulo: grupo.titulo.trim() || "Aulas Extras",
+            grupo_ordem: grupoIndex + 1,
+            ordem: index + 1,
+          })),
+        ),
+        benefits: beneficios.filter((item) => item.titulo.trim()).map((item, index) => ({
+          id: persistedId(item.id),
+          titulo: item.titulo.trim(),
+          icone: item.icone,
+          ordem: index + 1,
+        })),
+        certificates,
+      };
+      const { error } = await supabase.rpc("treinamentos_gravar_curso", {
+        p_id: cursoId, p_revision: revision, p_payload: payload,
       });
+      if (error) throw new Error(error.message);
 
+      setSucesso("Treinamento atualizado com sucesso.");
       setTimeout(() => {
-        router.push(
-          "/admin/treinamentos"
-        );
-
+        router.push("/admin/treinamentos");
         router.refresh();
       }, 1000);
-    } catch (
-      error
-    ) {
-      console.error(
-        "Erro ao editar treinamento:",
-        error
-      );
-
-      /*
-       * Se ocorreu erro depois de enviar arquivos novos,
-       * tenta removê-los para não deixar lixo no Storage.
-       */
-      if (
-        novosArquivos.length >
-        0
-      ) {
-        await supabase.storage
-          .from(
-            "treinamentos-media"
-          )
-          .remove(
-            novosArquivos
-          );
-      }
-
-      setErro(
-        error instanceof Error
-          ? error.message
-          : "Erro inesperado ao editar o treinamento."
-      );
-
-      window.scrollTo({
-        top: 0,
-        behavior:
-          "smooth",
-      });
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Erro inesperado ao editar o treinamento.");
     } finally {
-      setSalvando(
-        false
-      );
+      setSalvando(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
 

@@ -119,6 +119,7 @@ export function hasPermission(
 
 export function moduleForAdminPath(pathname: string): AdminModule | null {
   if (pathname === "/admin" || pathname === "/admin/") return "dashboard";
+  if (pathname === "/admin/clientes" || pathname.startsWith("/admin/clientes/")) return "enrollments";
   const ordered = [...ADMIN_MODULES]
     .filter(({ path }) => path !== "/admin")
     .sort((a, b) => b.path.length - a.path.length);

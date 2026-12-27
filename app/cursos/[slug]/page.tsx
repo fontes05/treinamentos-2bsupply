@@ -394,9 +394,7 @@ export async function generateMetadata({
       160,
     );
 
-  const imagem =
-    curso.imagem_url ||
-    undefined;
+  const imagem = curso.imagem_url ? URL.parse(curso.imagem_url, SITE_URL)?.href : undefined;
 
   const palavraChave =
     limparTexto(
@@ -592,8 +590,7 @@ export default async function TreinamentoPage({
 
           ...(curso.imagem_url
             ? {
-                image:
-                  curso.imagem_url,
+                image: URL.parse(curso.imagem_url, SITE_URL)?.href,
               }
             : {}),
 

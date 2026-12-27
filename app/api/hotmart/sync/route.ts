@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { requireAdminPermission } from "@/lib/admin/server-auth";
+import { hasPermission } from "@/lib/admin/permissions";
+import { isSameSiteOrigin } from "@/lib/admin/request-origin";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -346,6 +348,13 @@ async function salvarClientes(
    POST /api/hotmart/sync
 ========================================================= */
 export async function POST(request: NextRequest) {
+  if (!isSameSiteOrigin(request)) return NextResponse.json({ error: "Origem inválida." }, { status: 403 });
+  const authorization = await requireAdminPermission("profitability", "edit");
+  if (!authorization.ok) return authorization.response;
+  if (!hasPermission(authorization.profile.permissions, "profitability", "create")) {
+    return NextResponse.json({ error: "A sincronização exige permissão para criar e editar." }, { status: 403 });
+  }
+
   try {
     const supabaseAdmin = getSupabaseAdmin();
     const body = await request.json().catch(() => ({}));
@@ -378,18 +387,9 @@ export async function POST(request: NextRequest) {
       const limite50 = await testar({ maxResults: 50 });
       const comDatas = await testar({ startDate, endDate, maxResults: 1 });
       const httpsNativo = await diagnosticarHotmartHttps();
-      const credencialFingerprint = createHash("sha256")
-        .update(JSON.stringify([
-          process.env.HOTMART_CLIENT_ID?.trim() ?? "",
-          process.env.HOTMART_CLIENT_SECRET?.trim() ?? "",
-        ]))
-        .digest("hex")
-        .slice(0, 16);
-
       return NextResponse.json({
         diagnostic: true,
         versao: "hotmart-diagnostico-v4",
-        credencialFingerprint,
         ambiente: process.env.VERCEL ? "vercel" : "local",
         commit: process.env.VERCEL_GIT_COMMIT_SHA ?? null,
         periodo: {
