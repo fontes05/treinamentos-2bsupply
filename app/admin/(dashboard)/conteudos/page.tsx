@@ -9,10 +9,12 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { formatBlogDate, slugify, type BlogPost } from "@/lib/blog/types";
 
+type AdminBlogPost = BlogPost & { palavras_chave?: string | null };
+
 type Form = Pick<BlogPost, "titulo" | "slug" | "categoria" | "resumo" | "conteudo" | "autor" | "status"> & {
-  imagem_url: string; seo_titulo: string; seo_descricao: string;
+  imagem_url: string; seo_titulo: string; seo_descricao: string; palavras_chave: string;
 };
-const empty: Form = { titulo:"", slug:"", categoria:"", resumo:"", conteudo:"", autor:"Academia Brasileira de Suprimentos", status:"rascunho", imagem_url:"", seo_titulo:"", seo_descricao:"" };
+const empty: Form = { titulo:"", slug:"", categoria:"", resumo:"", conteudo:"", autor:"Academia Brasileira de Suprimentos", status:"rascunho", imagem_url:"", seo_titulo:"", seo_descricao:"", palavras_chave:"" };
 type Permissions = { view:boolean; create:boolean; edit:boolean; delete:boolean };
 const none: Permissions = { view:false, create:false, edit:false, delete:false };
 const API = "/api/admin/conteudos";
@@ -25,7 +27,7 @@ async function call(url: string, init?: RequestInit) {
 }
 
 export default function ConteudosPage() {
-  const [posts, setPosts] = useState<BlogPost[]>([]);
+  const [posts, setPosts] = useState<AdminBlogPost[]>([]);
   const [permissions, setPermissions] = useState<Permissions>(none);
   const [busca,setBusca] = useState("");
   const [status,setStatus] = useState("todos");
@@ -57,11 +59,11 @@ export default function ConteudosPage() {
   function create() {
     setForm({...empty}); setEditing(null); setShowForm(true); setErro(""); setNotice("");
   }
-  function edit(post: BlogPost) {
+  function edit(post: AdminBlogPost) {
     setForm({ titulo:post.titulo, slug:post.slug, categoria:post.categoria,
       resumo:post.resumo, conteudo:post.conteudo, autor:post.autor, status:post.status,
       imagem_url:post.imagem_url || "", seo_titulo:post.seo_titulo || "",
-      seo_descricao:post.seo_descricao || "" });
+      seo_descricao:post.seo_descricao || "", palavras_chave:post.palavras_chave ?? "" });
     setEditing(post.id); setShowForm(true); setErro(""); setNotice("");
   }
   async function save(e: FormEvent) {
@@ -147,6 +149,13 @@ export default function ConteudosPage() {
                   <Input maxLength={320} value={form.seo_descricao} onChange={e=>set("seo_descricao",e.target.value)}/>
                 </label>
               </div>
+              <label className="block space-y-1 text-sm font-medium">Palavras-chave (opcional)
+                <textarea maxLength={500} rows={3} className={inputStyle} value={form.palavras_chave} onChange={e=>set("palavras_chave",e.target.value)} placeholder="Ex.: inteligência artificial em compras, gestão de fornecedores, suprimentos"/>
+                <span className="flex flex-wrap justify-between gap-2 text-xs font-normal !text-zinc-500">
+                  <span>Separe as palavras-chave por vírgulas.</span>
+                  <span>{form.palavras_chave.length}/500</span>
+                </span>
+              </label>
               <label className="block max-w-xs space-y-1 text-sm font-medium">Status
                 <select className={inputStyle} value={form.status} onChange={e=>set("status",e.target.value)}>
                   <option value="rascunho">Rascunho</option><option value="publicado">Publicado</option>

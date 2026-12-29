@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { BLOG_FIELDS, slugify } from "@/lib/blog/types";
 
 const TABLE = "treinamentos_blog_posts";
+const ADMIN_BLOG_FIELDS = `${BLOG_FIELDS},palavras_chave`;
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,6 +51,7 @@ function parsePost(raw: unknown) {
     imagem_url: imagem || null,
     seo_titulo: field("seo_titulo", 180) || null,
     seo_descricao: field("seo_descricao", 320) || null,
+    ...(body.palavras_chave !== undefined ? { palavras_chave: field("palavras_chave", 500) || null } : {}),
     status: body.status,
   };
 }
@@ -80,7 +82,7 @@ async function mutate(request: Request, action: "create" | "edit" | "delete") {
   try { post = parsePost(body); }
   catch (error) { return fail(error instanceof Error ? error.message : "Dados inválidos."); }
   const query = action === "create" ? db.from(TABLE).insert(post) : db.from(TABLE).update(post).eq("id", id);
-  const { data, error } = await query.select(BLOG_FIELDS).maybeSingle();
+  const { data, error } = await query.select(ADMIN_BLOG_FIELDS).maybeSingle();
   if (error) {
     if (error.code === "23505") return fail("Já existe um artigo com este slug.", 409);
     console.error("Erro de gravação do blog:", error.code);
@@ -95,7 +97,7 @@ export async function GET() {
   const auth = await requireAdminPermission("content", "view");
   if (!auth.ok) return auth.response;
   const { data, error } = await getSupabaseAdmin().from(TABLE)
-    .select(BLOG_FIELDS).order("updated_at", { ascending: false });
+    .select(ADMIN_BLOG_FIELDS).order("updated_at", { ascending: false });
   if (error) return fail("Não foi possível carregar os artigos.", 500);
   return NextResponse.json({
     posts: data ?? [], permissions: auth.profile.permissions.content,
