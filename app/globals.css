@@ -5999,3 +5999,27 @@ body.curso-tributacao-para-compradores .aulas-tributacao {
   display: block;
 }
 
+@media (min-width: 768px) {
+  .hero-categories .categories {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    width: 100%;
+  }
+
+  .hero-categories .category-card {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hero-categories .category-card > div:nth-child(2) {
+    flex: 1;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .hero-categories .category-card strong {
+    display: block;
+    max-width: none;
+    white-space: normal;
+  }
+}
