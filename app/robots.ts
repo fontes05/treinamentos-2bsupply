@@ -7,7 +7,12 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: [
+          "/",
+          "/api/midia/cursos/",
+          "/api/midia/professores/",
+          "/api/midia/certificados/",
+        ],
         disallow: [
           "/admin/",
           "/api/",
