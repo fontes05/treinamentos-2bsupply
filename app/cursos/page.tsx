@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 
 import CursosClient, {
   type Treinamento,
+  type CategoriaCursos,
 } from "./CursosClient";
 
 import { createPublicServerClient } from "@/lib/supabase/public-server";
@@ -28,10 +29,69 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function CursosPage() {
-  const supabase = createPublicServerClient();
+type CursosPageProps = {
+  searchParams: Promise<{
+    categoria?: string | string[];
+  }>;
+};
 
-  const { data, error } = await supabase
+export default async function CursosPage({
+  searchParams,
+}: CursosPageProps) {
+  const supabase = createPublicServerClient();
+  const { categoria } = await searchParams;
+  const categoriaSlug = (
+    Array.isArray(categoria) ? categoria[0] : categoria
+  )?.trim() || "";
+
+  const { data: categoriasData, error: categoriasError } = await supabase
+    .from("treinamentos_categorias")
+    .select("id, nome, slug")
+    .eq("ativo", true)
+    .order("nome", { ascending: true });
+
+  if (categoriasError) {
+    console.error("Erro ao carregar categorias:", categoriasError);
+
+    // Sem categorias não é possível aplicar um filtro com segurança.
+    // A listagem geral ainda pode funcionar normalmente.
+    if (categoriaSlug) {
+      return (
+        <CursosClient
+          treinamentos={[]}
+          categoriaSolicitada={categoriaSlug}
+          erroInicial="Não foi possível carregar a categoria."
+        />
+      );
+    }
+  }
+
+  const categorias: CategoriaCursos[] = categoriasError
+    ? []
+    : (categoriasData ?? []);
+
+  const categoriaAtiva = categoriaSlug
+    ? categorias.find((item) => item.slug === categoriaSlug) ?? null
+    : null;
+
+  if (categoriaSlug && !categoriaAtiva) {
+    return (
+      <CursosClient
+        treinamentos={[]}
+        categorias={categorias}
+        categoriaSolicitada={categoriaSlug}
+        categoriaNaoEncontrada
+      />
+    );
+  }
+
+  const propsFiltro = {
+    categorias,
+    categoriaAtiva,
+    categoriaSolicitada: categoriaSlug,
+  };
+
+  let query = supabase
     .from("treinamentos_cursos")
     .select(`
       id,
@@ -45,18 +105,22 @@ export default async function CursosPage() {
       voce_vai_aprender,
       ordem_cursos
     `)
-    .eq("status", "publicado")
+    .eq("status", "publicado");
+
+  if (categoriaAtiva) {
+    query = query.eq("categoria_id", categoriaAtiva.id);
+  }
+
+  const { data, error } = await query
     .order("ordem_cursos", { ascending: true })
     .order("titulo", { ascending: true });
 
   if (error) {
-    console.error(
-      "Erro ao carregar treinamentos:",
-      error,
-    );
+    console.error("Erro ao carregar treinamentos:", error);
 
     return (
       <CursosClient
+        {...propsFiltro}
         treinamentos={[]}
         erroInicial="Não foi possível carregar os treinamentos."
       />
@@ -65,6 +129,7 @@ export default async function CursosPage() {
 
   return (
     <CursosClient
+      {...propsFiltro}
       treinamentos={(data ?? []) as Treinamento[]}
     />
   );

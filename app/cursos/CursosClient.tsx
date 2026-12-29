@@ -40,13 +40,27 @@ export type Treinamento = {
    PAGE
 ========================================================= */
 
+export type CategoriaCursos = {
+  id: number;
+  nome: string;
+  slug: string;
+};
+
 type CursosClientProps = {
   treinamentos: Treinamento[];
+  categorias?: CategoriaCursos[];
+  categoriaAtiva?: CategoriaCursos | null;
+  categoriaSolicitada?: string;
+  categoriaNaoEncontrada?: boolean;
   erroInicial?: string;
 };
 
 export default function CursosClient({
   treinamentos,
+  categorias = [],
+  categoriaAtiva = null,
+  categoriaSolicitada = "",
+  categoriaNaoEncontrada = false,
   erroInicial = "",
 }: CursosClientProps) {
   const router = useRouter();
@@ -140,7 +154,13 @@ export default function CursosClient({
                 "750",
             }}
           >
-            Todos os treinamentos
+            {categoriaAtiva
+              ? `Cursos de ${categoriaAtiva.nome}`
+              : categoriaNaoEncontrada
+                ? "Categoria não encontrada"
+                : categoriaSolicitada
+                  ? "Treinamentos"
+                  : "Todos os treinamentos"}
           </h1>
 
           <p
@@ -157,12 +177,73 @@ export default function CursosClient({
                 0.72,
             }}
           >
-            Encontre o treinamento
-            ideal para desenvolver
-            competências estratégicas
-            em Compras, Suprimentos e
-            Supply Chain.
+            {categoriaAtiva
+              ? `Conheça os treinamentos de ${categoriaAtiva.nome} e desenvolva novas competências profissionais.`
+              : "Encontre o treinamento ideal para desenvolver competências estratégicas em Compras, Suprimentos e Supply Chain."}
           </p>
+
+          {(categorias.length > 0 || categoriaSolicitada) && (
+            <nav
+              aria-label="Filtrar treinamentos por categoria"
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "10px",
+                marginTop: "24px",
+              }}
+            >
+              {[
+                { nome: "Todos", slug: "", id: "todos" },
+                ...categorias,
+              ].map((item) => {
+                const ativo = item.slug === categoriaSolicitada;
+
+                return (
+                  <Link
+                    key={item.id}
+                    href={
+                      item.slug
+                        ? `/cursos?categoria=${encodeURIComponent(item.slug)}`
+                        : "/cursos"
+                    }
+                    aria-current={ativo ? "page" : undefined}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minHeight: "42px",
+                      padding: "9px 16px",
+                      borderRadius: "8px",
+                      border: ativo
+                        ? "1px solid #8be044"
+                        : "1px solid rgba(148, 163, 184, 0.24)",
+                      background: ativo ? "#8be044" : "#111c29",
+                      color: ativo ? "#082032" : "#e2e8f0",
+                      fontSize: "14px",
+                      fontWeight: 650,
+                      textDecoration: "none",
+                    }}
+                  >
+                    {item.nome}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+
+          {categoriaAtiva && !erro && (
+            <p
+              style={{
+                marginTop: "16px",
+                color: "#b9c9dc",
+                fontSize: "14px",
+              }}
+            >
+              {treinamentos.length === 1
+                ? "1 treinamento encontrado"
+                : `${treinamentos.length} treinamentos encontrados`}
+            </p>
+          )}
 
         </div>
       </section>
@@ -222,7 +303,11 @@ export default function CursosClient({
           <BookOpen size={38} />
 
           <h2>
-            Nenhum treinamento publicado
+            {categoriaNaoEncontrada
+              ? "Esta categoria não está disponível"
+              : categoriaAtiva
+                ? "Nenhum treinamento nesta categoria"
+                : "Nenhum treinamento publicado"}
           </h2>
 
           <p
@@ -230,8 +315,17 @@ export default function CursosClient({
               opacity: 0.7,
             }}
           >
-            Novos treinamentos serão disponibilizados em breve.
+            {categoriaNaoEncontrada
+              ? "Escolha outra categoria ou consulte todos os treinamentos."
+              : "Novos treinamentos serão disponibilizados em breve."}
           </p>
+
+          {categoriaSolicitada && (
+            <Link href="/cursos" className="primary-button">
+              Ver todos os treinamentos
+              <ArrowRight size={18} />
+            </Link>
+          )}
         </div>
       )}
 
