@@ -6023,3 +6023,42 @@ body.curso-tributacao-para-compradores .aulas-tributacao {
     white-space: normal;
   }
 }
+/* Preservar quebras de linha nos textos dos treinamentos */
+
+.training-detail-page .training-detail-intro,
+.training-detail-page .training-section-text,
+.training-detail-page .training-audience p,
+.training-detail-page .training-professor-content p,
+.training-detail-page .training-certificate-content p,
+.training-detail-page .training-section p.text-sm.leading-6 {
+    white-space: pre-line;
+}
+/* Espaçamento abaixo da descrição completa */
+
+.training-content-box:has(.training-full-description) {
+    margin-bottom: 30px;
+}
+
+/* Alinhamento da página interna dos treinamentos */
+
+@media (min-width: 981px) {
+
+    .training-detail-hero > .container,
+    .training-detail-layout {
+        width: min(1420px, calc(100% - 64px));
+        margin-inline: auto;
+    }
+
+    .training-detail-layout {
+        grid-template-columns: minmax(0, 1fr) 390px;
+        gap: 72px;
+    }
+
+    .training-detail-heading {
+        max-width: calc(100% - 462px);
+    }
+
+    .training-full-description {
+        max-width: none;
+    }
+}

@@ -841,6 +841,28 @@ export default function TreinamentoPage({
         =============================================== */}
 
           <div className="training-detail-main">
+            {/* DESCRIÇÃO COMPLETA DO TREINAMENTO */}
+            {curso.descricao?.trim() && (
+              <section className="training-content-box">
+                <div className="training-section-heading">
+                  <h2>Sobre o treinamento</h2>
+                </div>
+
+                <p
+                  className="training-section-text training-full-description"
+                  style={{
+                    display: "block",
+                    whiteSpace: "pre-line",
+                    maxHeight: "none",
+                    overflow: "visible",
+                    WebkitLineClamp: "unset",
+                  }}
+                >
+                  {curso.descricao}
+                </p>
+              </section>
+            )}
+
             {/* =============================================
               BENEFÍCIOS
           ============================================= */}
