@@ -1,3 +1,4 @@
+
 "use client";
 
 import Image from "next/image";
@@ -47,6 +48,11 @@ export default function SiteHeader() {
 
   const isHome = pathname === "/";
   const isCursos = pathname.startsWith("/cursos");
+
+  const isBlog =
+    pathname === "/blog" ||
+    pathname.startsWith("/blog/");
+
   const isCertificacoes = pathname.startsWith(
     "/certificacoes",
   );
@@ -74,7 +80,6 @@ export default function SiteHeader() {
             className="logo-image"
           />
         </Link>
-
 
         {/* =================================================
             MENU DESKTOP
@@ -105,6 +110,14 @@ export default function SiteHeader() {
           </Link>
 
           <Link
+            href="/blog"
+            className={isBlog ? "active" : ""}
+            aria-current={isBlog ? "page" : undefined}
+          >
+            Blog
+          </Link>
+
+          <Link
             href="/certificacoes"
             className={isCertificacoes ? "active" : ""}
             aria-current={
@@ -114,7 +127,6 @@ export default function SiteHeader() {
             Certificações
           </Link>
         </nav>
-
 
         {/* =================================================
             AÇÕES DESKTOP
@@ -141,7 +153,6 @@ export default function SiteHeader() {
 
         </div>
 
-
         {/* =================================================
             BOTÃO HAMBÚRGUER MOBILE
         ================================================= */}
@@ -158,13 +169,10 @@ export default function SiteHeader() {
               ? "Fechar menu"
               : "Abrir menu"
           }
-          aria-expanded={
-            mobileMenuOpen
-          }
+          aria-expanded={mobileMenuOpen}
           onClick={() =>
             setMobileMenuOpen(
-              (current) =>
-                !current,
+              (current) => !current,
             )
           }
         >
@@ -176,7 +184,6 @@ export default function SiteHeader() {
         </button>
 
       </div>
-
 
       {/* ===================================================
           MENU MOBILE
@@ -192,7 +199,6 @@ export default function SiteHeader() {
           setMobileMenuOpen(false)
         }
       />
-
 
       <div
         className={`mobile-menu ${
@@ -222,7 +228,6 @@ export default function SiteHeader() {
             <ChevronRight />
           </Link>
 
-
           <Link
             href="/cursos"
             className={
@@ -230,7 +235,9 @@ export default function SiteHeader() {
                 ? "mobile-menu-active"
                 : ""
             }
-            aria-current={isCursos ? "page" : undefined}
+            aria-current={
+              isCursos ? "page" : undefined
+            }
           >
             <span>
               Todos os cursos
@@ -238,7 +245,6 @@ export default function SiteHeader() {
 
             <ChevronRight />
           </Link>
-
 
           <Link href="/#depoimentos">
             <span>
@@ -248,6 +254,24 @@ export default function SiteHeader() {
             <ChevronRight />
           </Link>
 
+          <Link
+            href="/blog"
+            className={
+              isBlog
+                ? "mobile-menu-active"
+                : ""
+            }
+            aria-current={
+              isBlog ? "page" : undefined
+            }
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <span>
+              Blog
+            </span>
+
+            <ChevronRight />
+          </Link>
 
           <Link
             href="/certificacoes"
@@ -268,7 +292,6 @@ export default function SiteHeader() {
           </Link>
 
         </nav>
-
 
         {/* ===============================================
             BOTÃO CONTATO MOBILE
