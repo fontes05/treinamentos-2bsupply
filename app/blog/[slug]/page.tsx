@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { getPublishedPost, getPublishedPosts } from "@/lib/blog/public";
+import BlogContent from "@/components/blog/BlogContent";
 import { formatBlogDate, readingTime } from "@/lib/blog/types";
 
 const SITE = "https://absuprimentos.com.br";
@@ -45,9 +46,7 @@ export default async function BlogArticlePage({params}:Props) {
     <section className="py-12 md:py-16"><div className="container"><div className="grid grid-cols-1 gap-12 lg:grid-cols-[minmax(0,1fr)_300px]">
       <article className="min-w-0">
         {p.imagem_url && <Image src={p.imagem_url} alt={p.titulo} width={1200} height={630} unoptimized className="mb-10 h-auto w-full rounded-2xl object-cover"/>}
-        {p.conteudo.split(/\r?\n/).map((line,i)=>line.trim().startsWith("## ")?
-          <h2 key={i} className="mb-4 mt-9 text-xl font-bold leading-tight md:text-2xl">{line.trim().slice(3)}</h2>:
-          line.trim()?<p key={i} className="mb-5 text-base leading-relaxed text-[var(--text-soft)] md:text-[17px]">{line}</p>:null)}
+        <div className="[&_p]:text-[var(--text-soft)]"><BlogContent content={p.conteudo}/></div>
         <div className="mt-12 rounded-2xl border p-7 md:p-9" style={{borderColor:"var(--border)",background:"var(--surface-solid)"}}>
           <span className="section-kicker">Desenvolvimento profissional</span><h2 className="mt-3 text-2xl font-bold">Quer aprofundar seus conhecimentos?</h2>
           <p className="my-4 text-[var(--text-soft)]">Conheça os treinamentos da Academia Brasileira de Suprimentos e desenvolva novas competências para sua carreira.</p><Link href="/cursos" className="primary-button inline-flex">Conheça nossos treinamentos →</Link>

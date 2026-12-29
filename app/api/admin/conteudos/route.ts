@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireAdminPermission } from "@/lib/admin/server-auth";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
+import { validateBlogContent } from "@/lib/blog/content";
 import { BLOG_FIELDS, slugify } from "@/lib/blog/types";
 
 const TABLE = "treinamentos_blog_posts";
@@ -46,7 +47,7 @@ function parsePost(raw: unknown) {
   return {
     titulo, slug, categoria: field("categoria", 100, true),
     resumo: field("resumo", 500, true),
-    conteudo: field("conteudo", 50000, true),
+    conteudo: validateBlogContent(field("conteudo", 50000, true)),
     autor: field("autor", 180) || "Academia Brasileira de Suprimentos",
     imagem_url: imagem || null,
     seo_titulo: field("seo_titulo", 180) || null,

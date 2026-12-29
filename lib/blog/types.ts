@@ -1,3 +1,5 @@
+import { blogContentText } from "./content";
+
 export type BlogPost = {
   id: string;
   titulo: string;
@@ -24,7 +26,7 @@ export function slugify(value: string) {
 }
 
 export function readingTime(value: string) {
-  return Math.max(1, Math.ceil(value.trim().split(/\s+/).length / 200));
+  return Math.max(1, Math.ceil(blogContentText(value).trim().split(/\s+/).length / 200));
 }
 
 export function formatBlogDate(value: string | null) {

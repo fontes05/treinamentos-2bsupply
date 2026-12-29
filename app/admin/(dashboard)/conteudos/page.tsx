@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import BlogEditor from "@/components/blog/BlogEditor";
+import BlogContent from "@/components/blog/BlogContent";
+import { validateBlogContent, BLOG_CONTENT_LIMIT } from "@/lib/blog/content";
 import { formatBlogDate, slugify, type BlogPost } from "@/lib/blog/types";
 
 type AdminBlogPost = BlogPost & { palavras_chave?: string | null };
@@ -38,6 +41,7 @@ export default function ConteudosPage() {
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState(false);
   const [uploading,setUploading] = useState(false);
+  const [uploadingContent,setUploadingContent] = useState(false);
   const [erro,setErro] = useState("");
   const [notice,setNotice] = useState("");
 
@@ -67,7 +71,12 @@ export default function ConteudosPage() {
     setEditing(post.id); setShowForm(true); setErro(""); setNotice("");
   }
   async function save(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setErro(""); setNotice("");
+    e.preventDefault();
+    if (uploading || uploadingContent) return;
+    try { validateBlogContent(form.conteudo); } catch (error) {
+      setErro(error instanceof Error ? error.message : "Conteúdo inválido."); return;
+    }
+    setBusy(true); setErro(""); setNotice("");
     try {
       await call(API,{ method:editing ? "PATCH":"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify({...form,id:editing}) });
@@ -130,15 +139,16 @@ export default function ConteudosPage() {
               <label className="block space-y-1 text-sm font-medium">Resumo
                 <textarea required maxLength={500} rows={3} className={inputStyle} value={form.resumo} onChange={e=>set("resumo",e.target.value)}/>
               </label>
-              <label className="block space-y-1 text-sm font-medium">Conteúdo
-                <p className="text-xs font-normal !text-zinc-500">Separe parágrafos por linhas em branco. Comece subtítulos com ## .</p>
-                <textarea required maxLength={50000} rows={14} className={inputStyle} value={form.conteudo} onChange={e=>set("conteudo",e.target.value)}/>
-              </label>
+              <div className="block space-y-1">
+                <p className="text-sm font-medium">Conteúdo</p>
+                <BlogEditor key={editing ?? "new"} value={form.conteudo} onChange={value=>set("conteudo",value)}
+                  onUploading={setUploadingContent} onError={setErro} disabled={busy||uploading}/>
+              </div>
               <label className="block space-y-1 text-sm font-medium">URL da capa
                 <Input value={form.imagem_url} onChange={e=>set("imagem_url",e.target.value)} placeholder="/blog/capa.webp ou URL pública do bucket"/>
               </label>
               <label className="block text-sm font-medium">Enviar capa (JPG, PNG ou WebP, até 4 MB)
-                <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block" disabled={uploading||busy} onChange={e=>void upload(e.target.files?.[0])}/>
+                <input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block" disabled={uploading||uploadingContent||busy} onChange={e=>void upload(e.target.files?.[0])}/>
                 {uploading && <span className="block text-xs">Enviando imagem...</span>}
               </label>
               <div className="grid gap-4 md:grid-cols-2">
@@ -167,14 +177,12 @@ export default function ConteudosPage() {
                   <p className="text-xs !text-emerald-700">{form.categoria}</p>
                   <h2 className="text-2xl font-bold">{form.titulo || "Título do artigo"}</h2>
                   <p className="text-zinc-500">{form.resumo}</p>
-                  {form.conteudo.split(/\r?\n/).map((line,i)=>line.trim().startsWith("## ")?
-                    <h3 key={i} className="text-xl font-semibold">{line.trim().slice(3)}</h3>:
-                    line.trim()?<p key={i} className="leading-relaxed">{line}</p>:null)}
+                  <BlogContent content={form.conteudo}/>
                 </div>
               </details>
               <div className="flex gap-3">
-                <Button type="submit" disabled={busy||uploading||(editing?!permissions.edit:!permissions.create)} className="!bg-emerald-600 !text-white">{busy?"Salvando...":"Salvar artigo"}</Button>
-                <Button type="button" variant="outline" disabled={busy||uploading} onClick={()=>setShowForm(false)}>Cancelar</Button>
+                <Button type="submit" disabled={busy||uploading||uploadingContent||form.conteudo.length>BLOG_CONTENT_LIMIT||(editing?!permissions.edit:!permissions.create)} className="!bg-emerald-600 !text-white">{busy?"Salvando...":"Salvar artigo"}</Button>
+                <Button type="button" variant="outline" disabled={busy||uploading||uploadingContent} onClick={()=>setShowForm(false)}>Cancelar</Button>
               </div>
             </form>
           </CardContent>
